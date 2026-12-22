@@ -24,7 +24,7 @@ namespace GameVault
             MainForm.AddColumn(grid, "Platforma", 115);
             MainForm.AddColumn(grid, "Godziny", 68);
             MainForm.AddColumn(grid, "Ukończona", 80);
-            MainForm.AddColumn(grid, "Wynik", 0);
+            MainForm.AddColumn(grid, "Wynik", 310);
             foreach (var row in rows)
             {
                 var game = row.Entry;

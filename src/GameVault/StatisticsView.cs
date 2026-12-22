@@ -18,9 +18,11 @@ namespace GameVault
         public StatisticsView()
         {
             Dock = DockStyle.Fill;
-            MainForm.AddColumn(platforms, "Platforma", 0);
+            platforms.Name = "statistics-platforms";
+            duplicates.Name = "statistics-duplicates";
+            MainForm.AddColumn(platforms, "Platforma", 155);
             MainForm.AddColumn(platforms, "Liczba gier", 85);
-            MainForm.AddColumn(duplicates, "Tytuł", 0);
+            MainForm.AddColumn(duplicates, "Tytuł", 305);
             MainForm.AddColumn(duplicates, "Platformy", 175);
             MainForm.AddColumn(duplicates, "Kopie", 60);
 

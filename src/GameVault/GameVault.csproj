@@ -6,6 +6,7 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Configuration" />
     <ProjectReference Include="../GameVault.Core/GameVault.Core.csproj" />
   </ItemGroup>
 </Project>

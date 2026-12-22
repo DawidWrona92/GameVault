@@ -125,10 +125,12 @@ namespace GameVault
             import.Click += (_, __) => ImportGames();
             Load += (_, __) =>
             {
+                ColumnWidthSettings.Restore(this);
                 if (tabs.SelectedTab == null)
                     tabs.SelectedTab = all;
                 RefreshView();
             };
+            FormClosed += (_, __) => ColumnWidthSettings.Save(this);
         }
 
         private bool IsWishlist => tabs.SelectedTab == wishlistPage;
@@ -140,7 +142,8 @@ namespace GameVault
         {
             var page = new TabPage(title) { Tag = platform, Padding = new Padding(5) };
             var grid = CreateGrid();
-            AddColumn(grid, "Tytuł", 0);
+            grid.Name = isWishlist ? "wishlist" : platform?.Id ?? "overview";
+            AddColumn(grid, "Tytuł", 460);
             if (isWishlist)
             {
                 AddColumn(grid, "Preferowana platforma", 145);
@@ -181,6 +184,7 @@ namespace GameVault
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = true,
+                AllowUserToResizeColumns = true,
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
@@ -205,11 +209,12 @@ namespace GameVault
             {
                 Name = header,
                 HeaderText = header,
-                AutoSizeMode = width == 0 ? DataGridViewAutoSizeColumnMode.Fill : DataGridViewAutoSizeColumnMode.None,
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
+                Resizable = DataGridViewTriState.True,
+                MinimumWidth = 40,
+                Width = width,
                 SortMode = DataGridViewColumnSortMode.Automatic
             };
-            if (width > 0)
-                column.Width = width;
             grid.Columns.Add(column);
             return column;
         }
