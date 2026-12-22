@@ -16,6 +16,20 @@ namespace GameVault
         {
             Dock = DockStyle.Fill;
             Palette = AppearancePalette.Parse(current.Serialize());
+            var mode = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList, Width = 145, AccessibleName = "Motyw okna"
+            };
+            mode.Items.AddRange(new[] { "Jasny", "Ciemny" });
+            mode.SelectedIndex = Palette.IsDark ? 1 : 0;
+            mode.SelectedIndexChanged += (_, __) =>
+            {
+                Palette.IsDark = mode.SelectedIndex == 1;
+                UpdateSwatch();
+            };
+            var modes = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40 };
+            modes.Controls.Add(new Label { Text = "Motyw", AutoSize = true, Margin = new Padding(3, 7, 10, 0) });
+            modes.Controls.Add(mode);
             var reset = new Button { Text = "Przywróć domyślne", AutoSize = true };
             reset.Click += (_, __) =>
             {
@@ -29,6 +43,7 @@ namespace GameVault
             actions.Controls.AddRange(new Control[] { color, reset });
             Controls.Add(targets);
             Controls.Add(actions);
+            Controls.Add(modes);
         }
 
         public void SetPlatforms(IEnumerable<Platform> platforms)

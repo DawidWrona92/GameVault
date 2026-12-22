@@ -27,4 +27,4 @@ Przykładowe pliki do importu są w katalogu [examples](examples). Dostępne ide
 
 ## Wygląd
 
-W **Opcje → Wygląd** możesz zmienić kolor nagłówka, tła, zaznaczenia oraz każdej zakładki platformy. **Przywróć domyślne** resetuje paletę, a **Zapisz** stosuje ją od razu i zachowuje na następne uruchomienie.
+W **Opcje → Wygląd** możesz wybrać motyw **Jasny** lub **Ciemny** i zmienić kolor nagłówka, tła, zaznaczenia oraz każdej zakładki platformy. **Przywróć domyślne** resetuje paletę, a **Zapisz** stosuje ją od razu i zachowuje na następne uruchomienie.

@@ -67,6 +67,19 @@ namespace GameVault.Tests
             Assert.AreEqual(new AppearancePalette().Get(key), restored.Get(key));
         }
 
+        [TestMethod]
+        public void ThemeModePersistsAlongsideColorOverrides()
+        {
+            var defaults = AppearancePalette.Parse("");
+            Assert.IsFalse(defaults.IsDark);
+            var dark = new AppearancePalette { IsDark = true };
+            Assert.AreNotEqual(defaults.Surface, dark.Surface);
+            dark.Set(AppearancePalette.TabKey(Platform.Find("steam")), Color.Orange);
+            var restored = AppearancePalette.Parse(dark.Serialize());
+            Assert.IsTrue(restored.IsDark);
+            Assert.AreEqual("FFA500", AppearancePalette.Hex(restored.Get("tab:steam")));
+        }
+
         private static void WithWindow(Action<MainForm, TabControl> test)
         {
             var directory = Path.Combine(Path.GetTempPath(), "GameVaultTabs-" + Guid.NewGuid().ToString("N"));

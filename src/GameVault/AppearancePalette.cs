@@ -31,12 +31,20 @@ namespace GameVault
 
         private readonly Dictionary<string, Color> colors = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase);
 
+        public bool IsDark { get; set; }
+        public Color Surface => IsDark ? Color.FromArgb(29, 35, 46) : Color.White;
+        public Color Foreground => IsDark ? Color.FromArgb(239, 243, 250) : Color.FromArgb(30, 43, 61);
+
         public static string TabKey(Platform platform) => "tab:" + platform.Id;
 
         public Color Get(string key)
         {
             if (colors.TryGetValue(key, out var custom))
                 return custom;
+            if (IsDark && key == Background)
+                return Color.FromArgb(19, 24, 33);
+            if (IsDark && key == Header)
+                return Color.FromArgb(23, 30, 45);
             if (Defaults.TryGetValue(key, out int rgb))
                 return FromRgb(rgb);
             return Get(Accent);
@@ -50,13 +58,20 @@ namespace GameVault
         private static Color FromRgb(int rgb) => Color.FromArgb(255, Color.FromArgb(rgb));
 
         public string Serialize() => string.Join("\n", colors.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Hex(pair.Value)));
+            .Select(pair => Uri.EscapeDataString(pair.Key) + "=" + Hex(pair.Value))
+            .Concat(IsDark ? new[] { "mode=dark" } : Array.Empty<string>()));
 
         public static AppearancePalette Parse(string settings)
         {
             var palette = new AppearancePalette();
             foreach (var line in (settings ?? "").Split('\n'))
             {
+                if (line == "mode=dark")
+                {
+                    palette.IsDark = true;
+                    continue;
+                }
+
                 var parts = line.Split('=');
                 if (parts.Length == 2 && parts[0].Length > 0 && parts[1].Length == 6 &&
                     int.TryParse(parts[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))

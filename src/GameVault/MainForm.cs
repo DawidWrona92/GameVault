@@ -136,6 +136,7 @@ namespace GameVault
                 layout.Controls.Add(sections[row], 0, row);
             }
             Controls.Add(layout);
+            HandleCreated += (_, __) => WindowAppearance.StyleFrame(this, palette);
             ApplyAppearance();
 
             tabs.SelectedIndexChanged += (_, __) =>
@@ -456,7 +457,7 @@ namespace GameVault
                     var row = grid.Rows[index];
                     row.Tag = item.Group.Key;
                     if (!SystemInformation.HighContrast)
-                        row.DefaultCellStyle.BackColor = AppearancePalette.Mix(Color.White, palette.Get(AppearancePalette.Accent), 13);
+                        row.DefaultCellStyle.BackColor = AppearancePalette.Mix(palette.Surface, palette.Get(AppearancePalette.Accent), 16);
                     row.Cells[0].ToolTipText = "Kliknij lub naciśnij Enter, aby rozwinąć lub zwinąć kopie.";
                     if (!expanded)
                         continue;
@@ -592,10 +593,8 @@ namespace GameVault
             ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(BackColor);
             header.BackColor = highContrast ? SystemColors.Control : palette.Get(AppearancePalette.Header);
             header.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(header.BackColor);
-            foreach (var button in add.Parent.Controls.OfType<Button>())
-                WindowAppearance.StyleButton(button, palette.Get(AppearancePalette.Accent), button == add);
-            foreach (TabPage page in tabs.TabPages)
-                ApplyColors(page);
+            WindowAppearance.StyleFrame(this, palette);
+            ApplyColors(this);
             foreach (var page in platformPages.Values.Where(page => page.Parent == null))
                 ApplyColors(page);
             tabs.Invalidate();
@@ -603,45 +602,15 @@ namespace GameVault
 
         private void ApplyColors(Control control)
         {
-            bool highContrast = SystemInformation.HighContrast;
-            if (control is TabPage page)
-            {
-                page.UseVisualStyleBackColor = false;
-                page.BackColor = highContrast ? SystemColors.Control : AppearancePalette.Mix(Color.White, palette.Get(AppearancePalette.Background), 50);
-                page.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(page.BackColor);
-            }
-            if (control is DataGridView grid)
-                WindowAppearance.StyleGrid(grid, palette);
-
+            WindowAppearance.StyleControl(control, palette, add);
             foreach (Control child in control.Controls)
                 ApplyColors(child);
         }
 
         private void DrawTab(object sender, DrawItemEventArgs e)
         {
-            if (e.Index < 0 || e.Index >= tabs.TabCount)
-                return;
-            var page = tabs.TabPages[e.Index];
-            bool selected = e.Index == tabs.SelectedIndex;
-            bool highContrast = SystemInformation.HighContrast;
-            var color = palette.Get(page.Tag is Platform platform ? AppearancePalette.TabKey(platform) : AppearancePalette.Accent);
-            var background = selected ? color : AppearancePalette.Mix(Color.White, color, 19);
-            if (highContrast)
-                background = selected ? SystemColors.Highlight : SystemColors.Control;
-            var foreground = highContrast ? (selected ? SystemColors.HighlightText : SystemColors.ControlText)
-                : AppearancePalette.TextOn(background);
-            using (var brush = new SolidBrush(background))
-                e.Graphics.FillRectangle(brush, e.Bounds);
-            if (!highContrast)
-            {
-                using (var brush = new SolidBrush(color))
-                    e.Graphics.FillRectangle(brush, e.Bounds.Left, e.Bounds.Bottom - 3, e.Bounds.Width, 3);
-            }
-            TextRenderer.DrawText(e.Graphics, page.Text, tabs.Font, Rectangle.Inflate(e.Bounds, -3, 0), foreground,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
-                | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
-            if (selected && tabs.Focused)
-                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(e.Bounds, -2, -2), foreground, background);
+            WindowAppearance.DrawTab(tabs, e, palette, page =>
+                palette.Get(page.Tag is Platform platform ? AppearancePalette.TabKey(platform) : AppearancePalette.Accent));
         }
 
         private void ShowOptions()
