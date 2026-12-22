@@ -1,0 +1,429 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Drawing;
+using System.Globalization;
+using System.Linq;
+using System.Windows.Forms;
+using GameVault.Core;
+
+namespace GameVault
+{
+    internal sealed class MainForm : Form
+    {
+        private static readonly CultureInfo Polish = CultureInfo.GetCultureInfo("pl-PL");
+        private readonly CsvLibrary storage;
+        private List<GameEntry> games;
+        private List<WishlistEntry> wishlist;
+        private readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly TextBox search = new TextBox { Width = 200, AccessibleName = "Szukaj po tytule" };
+        private readonly ComboBox platformFilter = Filter("Wszystkie platformy");
+        private readonly ComboBox completionFilter = Filter("Dowolny postęp", "Ukończone", "Nieukończone");
+        private readonly CheckBox copiesFilter = new CheckBox { Text = "Tylko kopie na kilku platformach", AutoSize = true };
+        private readonly Button add = ActionButton("Dodaj grę");
+        private readonly Button edit = ActionButton("Edytuj");
+        private readonly Button remove = ActionButton("Usuń");
+        private readonly Button import = ActionButton("Importuj CSV…");
+        private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
+        private TabPage all;
+        private TabPage wishlistPage;
+
+        public MainForm(CsvLibrary storage, List<GameEntry> games, List<WishlistEntry> wishlist)
+        {
+            this.storage = storage;
+            this.games = games;
+            this.wishlist = wishlist;
+
+            Text = "GameVault";
+            Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.Font;
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = new Size(1080, 670);
+            MinimumSize = new Size(880, 450);
+            BackColor = Color.FromArgb(245, 247, 251);
+
+            var header = new Label
+            {
+                Text = "GameVault",
+                Font = new Font("Segoe UI", 19, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.FromArgb(27, 38, 59),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(14, 0, 0, 0),
+                Dock = DockStyle.Top,
+                Height = 62
+            };
+
+            var actions = CreateToolbar(45);
+            actions.Controls.AddRange(new Control[] { add, edit, remove, import });
+
+            var filters = CreateToolbar(37);
+            var searchLabel = new Label { Text = "Szukaj", AutoSize = true, Margin = new Padding(4, 6, 3, 0) };
+            filters.Controls.AddRange(new Control[] { searchLabel, search, platformFilter, completionFilter, copiesFilter });
+            foreach (var platform in Platform.All)
+                platformFilter.Items.Add(platform);
+
+            all = AddPage("Wszystkie gry", null, false);
+            foreach (var platform in Platform.All)
+                AddPage(platform.Name, platform, false);
+            wishlistPage = AddPage("Wishlist", null, true);
+
+            var footer = new StatusStrip { SizingGrip = false };
+            footer.Items.Add(status);
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            foreach (var control in new Control[] { header, actions, filters, tabs, footer })
+            {
+                control.Margin = Padding.Empty;
+                layout.Controls.Add(control);
+            }
+            Controls.Add(layout);
+
+            tabs.SelectedIndexChanged += (_, __) => RefreshView();
+            search.TextChanged += (_, __) => RefreshView();
+            platformFilter.SelectedIndexChanged += (_, __) => RefreshView();
+            completionFilter.SelectedIndexChanged += (_, __) => RefreshView();
+            copiesFilter.CheckedChanged += (_, __) => RefreshView();
+            add.Click += (_, __) => EditEntry(false);
+            edit.Click += (_, __) => EditEntry(true);
+            remove.Click += (_, __) => RemoveEntry();
+            import.Click += (_, __) => ImportGames();
+            RefreshView();
+        }
+
+        private bool IsWishlist => tabs.SelectedTab == wishlistPage;
+        private Platform ActivePlatform => tabs.SelectedTab?.Tag as Platform;
+        private DataGridView ActiveGrid => (DataGridView)tabs.SelectedTab.Controls[0];
+        private object SelectedEntry => ActiveGrid.CurrentRow?.Tag;
+
+        private TabPage AddPage(string title, Platform platform, bool isWishlist)
+        {
+            var page = new TabPage(title) { Tag = platform, Padding = new Padding(5) };
+            var grid = CreateGrid();
+            AddColumn(grid, "Tytuł", 0);
+            if (isWishlist)
+            {
+                AddColumn(grid, "Preferowana platforma", 145);
+                AddColumn(grid, "W bibliotece", 345);
+            }
+            else
+            {
+                AddColumn(grid, "Platforma", 130);
+                var hours = AddColumn(grid, "Godziny", 85);
+                hours.ValueType = typeof(decimal);
+                hours.DefaultCellStyle.FormatProvider = Polish;
+                hours.DefaultCellStyle.Format = "G";
+                hours.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+                AddColumn(grid, "Ukończona", 85);
+                AddColumn(grid, "Inne platformy", 230);
+            }
+            grid.SelectionChanged += (_, __) => UpdateSelection();
+            grid.CellDoubleClick += (_, e) =>
+            {
+                if (e.RowIndex >= 0)
+                    EditEntry(true);
+            };
+
+            page.Controls.Add(grid);
+            tabs.TabPages.Add(page);
+            return page;
+        }
+
+        internal static DataGridView CreateGrid()
+        {
+            var grid = new DataGridView
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                RowHeadersVisible = false,
+                MultiSelect = false,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                BackgroundColor = Color.White,
+                BorderStyle = BorderStyle.None,
+                GridColor = Color.FromArgb(225, 230, 239),
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.DisplayedCells
+            };
+            grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+            grid.DefaultCellStyle.Padding = new Padding(5, 4, 5, 4);
+            grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 79, 136);
+            grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(243, 246, 252);
+            return grid;
+        }
+
+        internal static DataGridViewTextBoxColumn AddColumn(DataGridView grid, string header, int width)
+        {
+            var column = new DataGridViewTextBoxColumn
+            {
+                Name = header,
+                HeaderText = header,
+                AutoSizeMode = width == 0 ? DataGridViewAutoSizeColumnMode.Fill : DataGridViewAutoSizeColumnMode.None,
+                SortMode = DataGridViewColumnSortMode.Automatic
+            };
+            if (width > 0)
+                column.Width = width;
+            grid.Columns.Add(column);
+            return column;
+        }
+
+        private static FlowLayoutPanel CreateToolbar(int height)
+        {
+            return new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                MinimumSize = new Size(0, height),
+                Padding = new Padding(10, 4, 10, 2)
+            };
+        }
+
+        private static Button ActionButton(string text)
+        {
+            return new Button { Text = text, AutoSize = true, MinimumSize = new Size(76, 29) };
+        }
+
+        private static ComboBox Filter(params string[] labels)
+        {
+            var menu = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 132 };
+            menu.Items.AddRange(labels);
+            menu.SelectedIndex = 0;
+            return menu;
+        }
+
+        private void RefreshView()
+        {
+            var grid = ActiveGrid;
+            var selected = SelectedEntry;
+            var sortColumn = grid.SortedColumn;
+            var direction = grid.SortOrder == SortOrder.Descending
+                ? ListSortDirection.Descending : ListSortDirection.Ascending;
+            bool showAll = tabs.SelectedTab == all;
+            platformFilter.Visible = showAll;
+            completionFilter.Visible = !IsWishlist;
+            copiesFilter.Visible = !IsWishlist;
+            import.Visible = !IsWishlist;
+            add.Text = IsWishlist ? "Dodaj do Wishlist" : "Dodaj grę";
+
+            var groups = games.ToLookup(game => TitleMatching.Key(game.Title));
+            var query = TitleMatching.Key(search.Text);
+            grid.SuspendLayout();
+            try
+            {
+                grid.Rows.Clear();
+                if (IsWishlist)
+                {
+                    foreach (var wish in wishlist.Where(w => TitleMatching.Key(w.Title).Contains(query)))
+                    {
+                        var matches = TitleMatching.Find(wish.Title, games);
+                        var messages = new List<string>();
+                        if (matches.Owned.Length > 0)
+                            messages.Add("Masz już: " + TitleMatching.PlatformNames(matches.Owned));
+                        if (matches.Possible.Length > 0)
+                            messages.Add("Możliwe dopasowanie: " + Describe(matches.Possible));
+                        string result = messages.Count == 0 ? "Brak w bibliotece" : string.Join(Environment.NewLine, messages);
+                        var index = grid.Rows.Add(wish.Title, wish.TargetPlatform?.Name ?? "Dowolna", result);
+                        grid.Rows[index].Tag = wish;
+                    }
+                }
+                else
+                {
+                    var platform = showAll ? platformFilter.SelectedItem as Platform : ActivePlatform;
+                    foreach (var game in games)
+                    {
+                        var key = TitleMatching.Key(game.Title);
+                        if (!(platform == null || game.Platform == platform) || !key.Contains(query))
+                            continue;
+                        if (completionFilter.SelectedIndex != 0 && game.Completed != (completionFilter.SelectedIndex == 1))
+                            continue;
+                        var otherPlatforms = TitleMatching.PlatformNames(groups[key].Where(other => other.Platform != game.Platform));
+                        if (copiesFilter.Checked && otherPlatforms.Length == 0)
+                            continue;
+                        var index = grid.Rows.Add(game.Title, game.Platform.Name, game.Hours, game.Completed ? "Tak" : "Nie", otherPlatforms);
+                        grid.Rows[index].Tag = game;
+                    }
+                }
+
+                grid.Sort(sortColumn ?? grid.Columns[0], direction);
+                if (selected != null)
+                {
+                    var row = grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(candidate => candidate.Tag == selected);
+                    if (row != null)
+                        grid.CurrentCell = row.Cells[0];
+                }
+            }
+            finally
+            {
+                grid.ResumeLayout();
+            }
+            UpdateSelection();
+            status.Text = grid.RowCount == 0 ? "Brak wpisów w tym widoku" : $"Widoczne wpisy: {grid.RowCount}";
+        }
+
+        private void UpdateSelection()
+        {
+            if (tabs.SelectedTab == null)
+                return;
+            edit.Enabled = SelectedEntry != null;
+            remove.Enabled = edit.Enabled;
+        }
+
+        private void EditEntry(bool editing)
+        {
+            if (editing && SelectedEntry == null)
+                return;
+
+            if (IsWishlist)
+            {
+                var old = editing ? SelectedEntry as WishlistEntry : null;
+                using (var dialog = new EntryDialog(old))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    var changed = new List<WishlistEntry>(wishlist);
+                    if (old == null)
+                        changed.Add(dialog.Wish);
+                    else
+                        changed[changed.IndexOf(old)] = dialog.Wish;
+                    SaveWishlist(changed);
+                }
+                return;
+            }
+
+            var previous = editing ? SelectedEntry as GameEntry : null;
+            using (var dialog = new EntryDialog(previous, ActivePlatform))
+            {
+                while (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    var game = dialog.Game;
+                    if (!CanSave(game, previous))
+                    {
+                        dialog.DialogResult = DialogResult.None;
+                        continue;
+                    }
+                    var changed = new List<GameEntry>(games);
+                    if (previous == null)
+                        changed.Add(game);
+                    else
+                        changed[changed.IndexOf(previous)] = game;
+                    if (SaveGames(changed))
+                        break;
+                    dialog.DialogResult = DialogResult.None;
+                }
+            }
+        }
+
+        private bool CanSave(GameEntry game, GameEntry previous)
+        {
+            var key = TitleMatching.Key(game.Title);
+            if (previous != null && previous.Platform == game.Platform && TitleMatching.Key(previous.Title) == key)
+                return true;
+
+            var matches = TitleMatching.Find(game.Title, games.Where(other => other != previous));
+            var duplicate = matches.Owned.FirstOrDefault(other => other.Platform == game.Platform);
+            if (duplicate != null)
+            {
+                MessageBox.Show(this, $"W zakładce {game.Platform.Name} istnieje już „{duplicate.Title}”.\n" +
+                    "Aby zmienić postęp, wybierz ten wpis i kliknij Edytuj.", "Duplikat",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            string warning;
+            if (matches.Owned.Length > 0)
+                warning = $"„{game.Title}” jest już w bibliotece na {TitleMatching.PlatformNames(matches.Owned)}.";
+            else if (matches.Possible.Length > 0)
+                warning = "Możliwe dopasowanie: " + Describe(matches.Possible);
+            else
+                return true;
+
+            return MessageBox.Show(this, $"{warning}\n\nZapisać osobną kopię na {game.Platform.Name}?",
+                "Sprawdź dopasowanie", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
+
+        private static string Describe(IEnumerable<GameEntry> entries)
+        {
+            return string.Join(", ", entries.Select(game => $"{game.Title} ({game.Platform.Name})").Distinct());
+        }
+
+        private void RemoveEntry()
+        {
+            var item = SelectedEntry;
+            var game = item as GameEntry;
+            var wish = item as WishlistEntry;
+            if (game == null && wish == null)
+                return;
+            var label = game == null ? wish.Title : $"{game.Title} ({game.Platform.Name})";
+            if (MessageBox.Show(this, $"Usunąć „{label}”?", "Usuń wpis", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return;
+
+            if (game != null)
+                SaveGames(games.Where(entry => entry != game).ToList());
+            else
+                SaveWishlist(wishlist.Where(entry => entry != wish).ToList());
+        }
+
+        private void ImportGames()
+        {
+            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki (*.*)|*.*", Title = "Importuj CSV" })
+            {
+                if (file.ShowDialog(this) != DialogResult.OK)
+                    return;
+                IReadOnlyList<ImportRow> rows;
+                try
+                {
+                    rows = CsvLibrary.PreviewImport(file.FileName, ActivePlatform, games);
+                }
+                catch (Exception ex) when (Program.IsFileError(ex))
+                {
+                    MessageBox.Show(this, ex.Message, "Błąd importu", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                using (var preview = new ImportDialog(rows))
+                {
+                    if (preview.ShowDialog(this) == DialogResult.OK)
+                        SaveGames(games.Concat(rows.Where(row => row.Entry != null).Select(row => row.Entry)).ToList());
+                }
+            }
+        }
+
+        private bool SaveGames(List<GameEntry> changed)
+        {
+            if (!TrySave(() => storage.SaveGames(changed)))
+                return false;
+            games = changed;
+            RefreshView();
+            return true;
+        }
+
+        private void SaveWishlist(List<WishlistEntry> changed)
+        {
+            if (TrySave(() => storage.SaveWishlist(changed)))
+            {
+                wishlist = changed;
+                RefreshView();
+            }
+        }
+
+        private bool TrySave(Action write)
+        {
+            try
+            {
+                write();
+                return true;
+            }
+            catch (Exception ex) when (Program.IsFileError(ex) || ex is System.Text.EncoderFallbackException)
+            {
+                MessageBox.Show(this, ex.Message, "Błąd zapisu", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+        }
+    }
+}

@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace GameVault.Core
+{
+    public sealed class ImportRow
+    {
+        internal ImportRow(long line, string title, Platform platform, GameEntry entry, string message)
+        {
+            Line = line;
+            Title = title;
+            Platform = platform;
+            Entry = entry;
+            Message = message;
+        }
+
+        public long Line { get; }
+        public string Title { get; }
+        public Platform Platform { get; }
+        public GameEntry Entry { get; }
+        public string Message { get; }
+    }
+
+    public sealed class CsvLibrary : IDisposable
+    {
+        private const string LibraryHeader = "title;platform;hours;completed";
+        private const string WishlistHeader = "title;target_platform";
+        private static readonly Encoding Utf8 = new UTF8Encoding(true, true);
+        private const NumberStyles HoursStyle = NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign;
+        private readonly FileStream sessionLock;
+
+        public CsvLibrary(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            LibraryPath = Path.Combine(directory, "library.csv");
+            WishlistPath = Path.Combine(directory, "wishlist.csv");
+
+            // Hold the lock throughout the read–edit–write session.
+            try
+            {
+                sessionLock = new FileStream(Path.Combine(directory, "gamevault.lock"),
+                    FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException ex)
+            {
+                throw new IOException("Nie można zablokować katalogu danych. Sprawdź, czy GameVault jest już otwarty.", ex);
+            }
+        }
+
+        public string LibraryPath { get; }
+        public string WishlistPath { get; }
+
+        public List<GameEntry> LoadGames()
+        {
+            if (!File.Exists(LibraryPath))
+                return new List<GameEntry>();
+            var rows = ReadGames(LibraryPath, null, Enumerable.Empty<GameEntry>(), true);
+            var failure = rows.FirstOrDefault(row => row.Entry == null);
+            if (failure != null)
+                throw InvalidRow(LibraryPath, failure.Line, failure.Message);
+            return rows.Select(row => row.Entry).ToList();
+        }
+
+        public List<WishlistEntry> LoadWishlist()
+        {
+            var entries = new List<WishlistEntry>();
+            if (!File.Exists(WishlistPath))
+                return entries;
+
+            using (var csv = new CsvReader(WishlistPath, Utf8))
+            {
+                var columns = ReadHeader(csv, WishlistPath, "title", "target_platform");
+                while (csv.TryRead(out var fields, out long line, out string error))
+                {
+                    if (error != null)
+                        throw InvalidRow(WishlistPath, line, error);
+                    if (fields.Length != columns.Count)
+                        throw InvalidRow(WishlistPath, line, "Niepoprawna liczba kolumn.");
+                    var title = fields[columns["title"]];
+                    var id = fields[columns["target_platform"]];
+                    var platform = Platform.Find(id);
+                    if (string.IsNullOrWhiteSpace(title))
+                        throw InvalidRow(WishlistPath, line, "Brak tytułu.");
+                    if (!string.IsNullOrWhiteSpace(id) && platform == null)
+                        throw InvalidRow(WishlistPath, line, "Nieznana platforma.");
+                    entries.Add(new WishlistEntry(title, platform));
+                }
+            }
+            return entries;
+        }
+
+        public void SaveGames(IEnumerable<GameEntry> entries)
+        {
+            Write(LibraryPath, LibraryHeader, entries.Select(entry => new[]
+            {
+                entry.Title, entry.Platform.Id, entry.Hours.ToString(CultureInfo.InvariantCulture),
+                entry.Completed ? "true" : "false"
+            }));
+        }
+
+        public void SaveWishlist(IEnumerable<WishlistEntry> entries)
+        {
+            Write(WishlistPath, WishlistHeader, entries.Select(entry => new[]
+            {
+                entry.Title, entry.TargetPlatform?.Id ?? ""
+            }));
+        }
+
+        public static IReadOnlyList<ImportRow> PreviewImport(string path, Platform selectedPlatform,
+            IEnumerable<GameEntry> existing)
+        {
+            return ReadGames(path, selectedPlatform, existing, false);
+        }
+
+        private static List<ImportRow> ReadGames(string path, Platform selectedPlatform,
+            IEnumerable<GameEntry> existing, bool strict)
+        {
+            var rows = new List<ImportRow>();
+            var titles = existing.ToLookup(entry => TitleMatching.Key(entry.Title))
+                .ToDictionary(group => group.Key, group => group.ToList());
+
+            using (var csv = new CsvReader(path, Utf8))
+            {
+                var required = strict ? new[] { "title", "platform", "hours", "completed" }
+                    : selectedPlatform == null ? new[] { "title", "platform" } : new[] { "title" };
+                var columns = ReadHeader(csv, path, required);
+                while (csv.TryRead(out var fields, out long line, out string error))
+                {
+                    if (error != null || fields.Length != columns.Count)
+                    {
+                        rows.Add(new ImportRow(line, "", null, null, error ?? "Niepoprawna liczba kolumn."));
+                        continue;
+                    }
+
+                    var title = fields[columns["title"]];
+                    var id = GetField(fields, columns, "platform");
+                    var platform = string.IsNullOrWhiteSpace(id) ? selectedPlatform : Platform.Find(id);
+                    var hours = GetField(fields, columns, "hours");
+                    var completed = GetField(fields, columns, "completed");
+                    var played = 0m;
+                    var finished = false;
+
+                    if (string.IsNullOrWhiteSpace(title))
+                        error = "Brak tytułu.";
+                    else if (platform == null)
+                        error = "Brak platformy lub nieznana platforma.";
+                    else if (selectedPlatform != null && platform != selectedPlatform)
+                        error = "Platforma różni się od bieżącej zakładki.";
+                    else if ((strict || !string.IsNullOrWhiteSpace(hours))
+                        && (!decimal.TryParse(hours.Trim(), HoursStyle, CultureInfo.InvariantCulture, out played) || played < 0))
+                        error = "Niepoprawna liczba godzin.";
+                    else if ((strict || !string.IsNullOrWhiteSpace(completed)) && !bool.TryParse(completed, out finished))
+                        error = "Status ukończenia musi mieć wartość true albo false.";
+
+                    GameEntry entry = null;
+                    if (error == null)
+                    {
+                        var key = TitleMatching.Key(title);
+                        if (!titles.TryGetValue(key, out var matches))
+                        {
+                            matches = new List<GameEntry>();
+                            titles.Add(key, matches);
+                        }
+
+                        if (matches.Any(match => match.Platform == platform))
+                            error = "Pominięto duplikat na tej platformie.";
+                        else
+                        {
+                            entry = new GameEntry(title, platform, played, finished);
+                            error = matches.Count == 0 ? "Nowy wpis" : "Nowa kopia. Już masz na " + TitleMatching.PlatformNames(matches);
+                            matches.Add(entry);
+                        }
+                    }
+
+                    rows.Add(new ImportRow(line, title, platform, entry, error));
+                }
+            }
+            return rows;
+        }
+
+        private static string GetField(string[] fields, Dictionary<string, int> columns, string name)
+        {
+            return columns.TryGetValue(name, out int index) ? fields[index] : "";
+        }
+
+        private static Dictionary<string, int> ReadHeader(CsvReader csv, string path, params string[] required)
+        {
+            if (!csv.TryRead(out var header, out long line, out string error) || error != null)
+                throw InvalidRow(path, line, error ?? "Brak nagłówka CSV.");
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < header.Length; i++)
+            {
+                var name = header[i].Trim();
+                if (name.Length == 0 || columns.ContainsKey(name))
+                    throw InvalidRow(path, line, "Pusta lub powtarzająca się nazwa kolumny.");
+                columns.Add(name, i);
+            }
+            if (required.Any(name => !columns.ContainsKey(name)))
+                throw InvalidRow(path, line, "Wymagane kolumny: " + string.Join(", ", required));
+            return columns;
+        }
+
+        private static InvalidDataException InvalidRow(string path, long line, string error)
+        {
+            return new InvalidDataException($"{Path.GetFileName(path)}, wiersz {Math.Max(1, line)}. {error}");
+        }
+
+        private static void Write(string path, string header, IEnumerable<string[]> rows)
+        {
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream, Utf8))
+                {
+                    writer.WriteLine(header);
+                    foreach (var row in rows)
+                        writer.WriteLine(string.Join(";", row.Select(Quote)));
+                    writer.Flush();
+                    stream.Flush(true);
+                }
+
+                if (File.Exists(path))
+                    File.Replace(temporary, path, null);
+                else
+                    File.Move(temporary, path);
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                    File.Delete(temporary);
+            }
+        }
+
+        private static string Quote(string value)
+        {
+            return value.IndexOfAny(new[] { ';', '"', '\r', '\n' }) < 0
+                ? value : "\"" + value.Replace("\"", "\"\"") + "\"";
+        }
+
+        public void Dispose() => sessionLock.Dispose();
+    }
+}
