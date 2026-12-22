@@ -9,6 +9,8 @@ namespace GameVault
     {
         private readonly Dictionary<DataGridViewColumn, int> preferredWidths = new Dictionary<DataGridViewColumn, int>();
         private bool fitting;
+        private bool fitQueued;
+        private DataGridViewColumn resizedColumn;
 
         public FittedGrid()
         {
@@ -18,6 +20,8 @@ namespace GameVault
             ClientSizeChanged += (_, __) => FitColumns();
             VisibleChanged += (_, __) => FitColumns();
             HandleCreated += (_, __) => FitColumns();
+            MouseUp += (_, __) => QueueFitAfterResize();
+            MouseCaptureChanged += (_, __) => QueueFitAfterResize();
         }
 
         public int PreferredWidth(DataGridViewColumn column)
@@ -33,11 +37,39 @@ namespace GameVault
         protected override void OnColumnWidthChanged(DataGridViewColumnEventArgs e)
         {
             if (!fitting)
+            {
                 SetPreferredWidth(e.Column, e.Column.Width);
+                if (IsHandleCreated && Visible && e.Column.Visible)
+                    resizedColumn = e.Column;
+            }
             base.OnColumnWidthChanged(e);
+            QueueFitAfterResize();
         }
 
-        public void FitColumns()
+        private void QueueFitAfterResize()
+        {
+            if (fitting || fitQueued || resizedColumn == null || !IsHandleCreated || Disposing || IsDisposed
+                || (Capture && (MouseButtons & MouseButtons.Left) != 0))
+                return;
+
+            // WinForms finishes its own resize before we move the other boundaries.
+            fitQueued = true;
+            BeginInvoke((MethodInvoker)(() =>
+            {
+                fitQueued = false;
+                var column = resizedColumn;
+                resizedColumn = null;
+                if (column == null || Disposing || IsDisposed)
+                    return;
+                FitColumns(column);
+                foreach (DataGridViewColumn item in Columns)
+                    SetPreferredWidth(item, item.Width);
+            }));
+        }
+
+        public void FitColumns() => FitColumns(null);
+
+        private void FitColumns(DataGridViewColumn fixedColumn)
         {
             if (fitting || !IsHandleCreated || !Visible || Columns.Count == 0)
                 return;
@@ -48,6 +80,16 @@ namespace GameVault
             if (columns.Length == 0 || available < minimum)
                 return;
 
+            int fixedWidth = 0;
+            if (columns.Length > 1 && columns.Contains(fixedColumn))
+            {
+                int otherMinimum = minimum - fixedColumn.MinimumWidth;
+                fixedWidth = Math.Min(PreferredWidth(fixedColumn), available - otherMinimum);
+                columns = columns.Where(column => column != fixedColumn).ToArray();
+                available -= fixedWidth;
+                minimum = otherMinimum;
+            }
+
             var weights = columns.Select(column => Math.Max(1, PreferredWidth(column) - column.MinimumWidth)).ToArray();
             int totalWeight = weights.Sum();
             int flexible = available - minimum;
@@ -57,6 +99,8 @@ namespace GameVault
             fitting = true;
             try
             {
+                if (fixedWidth > 0)
+                    fixedColumn.Width = fixedWidth;
                 for (int i = 0; i < columns.Length; i++)
                 {
                     var column = columns[i];
