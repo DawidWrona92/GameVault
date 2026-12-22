@@ -16,7 +16,7 @@ namespace GameVault
         public ImportDialog(Func<Platform, IReadOnlyList<ImportRow>> readRows, Platform defaultPlatform,
             IReadOnlyDictionary<Platform, bool> platformTabs)
         {
-            Text = "Podgląd importu CSV";
+            Text = "Podgląd importu biblioteki";
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Font;
             StartPosition = FormStartPosition.CenterParent;

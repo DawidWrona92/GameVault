@@ -7,6 +7,13 @@ using System.Text;
 
 namespace GameVault.Core
 {
+    public enum CsvImportKind
+    {
+        Unspecified,
+        Library,
+        Wishlist
+    }
+
     public sealed class ImportRow
     {
         internal ImportRow(long line, string title, Platform platform, GameEntry entry, string message, bool duplicate = false)
@@ -126,6 +133,23 @@ namespace GameVault.Core
                 : new List<WishlistEntry>();
         }
 
+        public static CsvImportKind DetectImportKind(string path)
+        {
+            using (var csv = new CsvReader(path, Utf8))
+                return ClassifyHeader(ReadHeader(csv, path, "title"));
+        }
+
+        private static CsvImportKind ClassifyHeader(Dictionary<string, int> columns)
+        {
+            bool wishlist = columns.ContainsKey("target_platform") || columns.ContainsKey("games");
+            bool library = columns.ContainsKey("hours") || columns.ContainsKey("completed");
+            if (wishlist && library)
+                throw new InvalidDataException("Nagłówek CSV zawiera jednocześnie kolumny biblioteki i Wishlist.");
+            if (wishlist)
+                return CsvImportKind.Wishlist;
+            return library ? CsvImportKind.Library : CsvImportKind.Unspecified;
+        }
+
         public static IReadOnlyList<WishlistImportRow> PreviewWishlistImport(string path, Platform fallbackPlatform,
             IEnumerable<WishlistEntry> existing)
         {
@@ -143,6 +167,8 @@ namespace GameVault.Core
             using (var csv = new CsvReader(path, Utf8))
             {
                 var columns = ReadHeader(csv, path, loading ? new[] { "title", "target_platform" } : new[] { "title" });
+                if (!loading && ClassifyHeader(columns) == CsvImportKind.Library)
+                    throw new InvalidDataException("To jest plik biblioteki. Otwórz ponownie „Importuj CSV…”.");
                 while (csv.TryRead(out var fields, out long line, out string error))
                 {
                     if (error != null || fields.Length != columns.Count)
@@ -229,8 +255,8 @@ namespace GameVault.Core
                 var required = strict ? new[] { "title", "platform", "hours", "completed" }
                     : new[] { "title" };
                 var columns = ReadHeader(csv, path, required);
-                if (!strict && (columns.ContainsKey("target_platform") || columns.ContainsKey("games")))
-                    throw new InvalidDataException("To jest plik Wishlist. Wybierz zakładkę Wishlist i użyj „Importuj Wishlist…”.");
+                if (!strict && ClassifyHeader(columns) == CsvImportKind.Wishlist)
+                    throw new InvalidDataException("To jest plik Wishlist. Otwórz ponownie „Importuj CSV…”.");
                 while (csv.TryRead(out var fields, out long line, out string error))
                 {
                     if (error != null || fields.Length != columns.Count)

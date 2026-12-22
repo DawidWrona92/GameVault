@@ -25,8 +25,7 @@ namespace GameVault
         private readonly Button add = ActionButton("Dodaj grę");
         private readonly Button edit = ActionButton("Edytuj");
         private readonly Button remove = ActionButton("Usuń");
-        private readonly Button import = ActionButton("Importuj bibliotekę…");
-        private readonly Button importWishlist = ActionButton("Importuj Wishlist…");
+        private readonly Button import = ActionButton("Importuj CSV…");
         private readonly Button export = ActionButton("Eksportuj bibliotekę…");
         private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
         private TabPage all;
@@ -73,7 +72,7 @@ namespace GameVault
 
             var actions = CreateToolbar(45);
             var options = ActionButton("Opcje…");
-            actions.Controls.AddRange(new Control[] { add, edit, remove, importWishlist, import, export, options });
+            actions.Controls.AddRange(new Control[] { add, edit, remove, import, export, options });
 
             var filters = CreateToolbar(37);
             var searchLabel = new Label { Text = "Szukaj", AutoSize = true, Margin = new Padding(4, 6, 3, 0) };
@@ -134,8 +133,7 @@ namespace GameVault
             add.Click += (_, __) => EditEntry(false);
             edit.Click += (_, __) => EditEntry(true);
             remove.Click += (_, __) => RemoveEntry();
-            import.Click += (_, __) => ImportGames();
-            importWishlist.Click += (_, __) => ImportWishlist();
+            import.Click += (_, __) => ImportCsv();
             export.Click += (_, __) => ExportGames();
             options.Click += (_, __) => ShowOptions();
             Load += (_, __) =>
@@ -269,7 +267,6 @@ namespace GameVault
             edit.Visible = !showStatistics;
             remove.Visible = !showStatistics;
             search.Parent.Visible = !showStatistics;
-            importWishlist.Visible = IsWishlist;
             if (showStatistics)
                 statistics.RefreshStatistics(games, platformTabs.Keys);
             add.Enabled = grid != null;
@@ -631,31 +628,92 @@ namespace GameVault
             platformFilter.SelectedIndex = selected == null ? 0 : Math.Max(0, platformFilter.Items.IndexOf(selected));
         }
 
-        private void ImportGames()
+        private void ImportCsv()
         {
-            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki (*.*)|*.*", Title = "Importuj bibliotekę" })
+            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv", Title = "Importuj CSV" })
             {
                 if (file.ShowDialog(this) != DialogResult.OK)
                     return;
-                using (var preview = new ImportDialog(
-                    fallback => CsvLibrary.PreviewImport(file.FileName, fallback, games), ActivePlatform, platformTabs))
+
+                CsvImportKind? kind;
+                try
                 {
-                    if (preview.ShowDialog(this) != DialogResult.OK)
-                        return;
-                    if (preview.Entries.Count > 0 && !SaveGames(games.Concat(preview.Entries).ToList()))
-                        return;
-
-                    var changed = new Dictionary<Platform, bool>(platformTabs);
-                    foreach (var platform in preview.TargetPlatforms)
-                        changed[platform] = true;
-                    if (preview.TargetPlatforms.Any(platform => !platformTabs.TryGetValue(platform, out bool visible) || !visible)
-                        && !SavePlatformTabs(changed))
-                        return;
-
-                    tabs.SelectedTab = preview.TargetPlatforms.Count == 1
-                        ? platformPages[preview.TargetPlatforms[0]]
-                        : all;
+                    kind = CsvLibrary.DetectImportKind(file.FileName);
                 }
+                catch (Exception ex) when (Program.IsFileError(ex))
+                {
+                    MessageBox.Show(this, ex.Message, "Błąd importu", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                if (kind == CsvImportKind.Unspecified)
+                    kind = ChooseImportDestination();
+                if (kind == CsvImportKind.Wishlist)
+                    ImportWishlist(file.FileName);
+                else if (kind == CsvImportKind.Library)
+                    ImportGames(file.FileName);
+            }
+        }
+
+        private CsvImportKind? ChooseImportDestination()
+        {
+            using (var dialog = new Form
+            {
+                Text = "Wybierz cel importu",
+                Font = SystemFonts.MessageBoxFont,
+                AutoScaleMode = AutoScaleMode.Font,
+                ClientSize = new Size(425, 126),
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false,
+                MinimizeBox = false,
+                ShowInTaskbar = false
+            })
+            {
+                var instructions = new Label
+                {
+                    Text = "Nagłówek CSV nie pozwala ustalić celu. Gdzie zapisać pozycje?",
+                    Dock = DockStyle.Fill,
+                    Padding = new Padding(12, 12, 12, 8)
+                };
+                var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(8) };
+                var library = new Button { Text = "Biblioteka", DialogResult = DialogResult.Yes, AutoSize = true };
+                var wishlistButton = new Button { Text = "Wishlist", DialogResult = DialogResult.No, AutoSize = true };
+                var cancel = new Button { Text = "Anuluj", DialogResult = DialogResult.Cancel, AutoSize = true };
+                buttons.Controls.AddRange(new Control[] { library, wishlistButton, cancel });
+                dialog.CancelButton = cancel;
+                dialog.Controls.Add(instructions);
+                dialog.Controls.Add(buttons);
+
+                var result = dialog.ShowDialog(this);
+                if (result == DialogResult.Yes)
+                    return CsvImportKind.Library;
+                if (result == DialogResult.No)
+                    return CsvImportKind.Wishlist;
+                return null;
+            }
+        }
+
+        private void ImportGames(string path)
+        {
+            using (var preview = new ImportDialog(
+                fallback => CsvLibrary.PreviewImport(path, fallback, games), ActivePlatform, platformTabs))
+            {
+                if (preview.ShowDialog(this) != DialogResult.OK)
+                    return;
+                if (preview.Entries.Count > 0 && !SaveGames(games.Concat(preview.Entries).ToList()))
+                    return;
+
+                var changed = new Dictionary<Platform, bool>(platformTabs);
+                foreach (var platform in preview.TargetPlatforms)
+                    changed[platform] = true;
+                if (preview.TargetPlatforms.Any(platform => !platformTabs.TryGetValue(platform, out bool visible) || !visible)
+                    && !SavePlatformTabs(changed))
+                    return;
+
+                tabs.SelectedTab = preview.TargetPlatforms.Count == 1
+                    ? platformPages[preview.TargetPlatforms[0]]
+                    : all;
             }
         }
 
@@ -684,17 +742,13 @@ namespace GameVault
             return true;
         }
 
-        private void ImportWishlist()
+        private void ImportWishlist(string path)
         {
-            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv", Title = "Importuj Wishlist" })
+            using (var preview = new WishlistImportDialog(path, platformTabs.Keys, wishlist))
             {
-                if (file.ShowDialog(this) != DialogResult.OK)
-                    return;
-                using (var preview = new WishlistImportDialog(file.FileName, platformTabs.Keys, wishlist))
-                {
-                    if (preview.ShowDialog(this) == DialogResult.OK)
-                        SaveWishlist(wishlist.Concat(preview.Entries).ToList());
-                }
+                if (preview.ShowDialog(this) == DialogResult.OK &&
+                    SaveWishlist(wishlist.Concat(preview.Entries).ToList()))
+                    tabs.SelectedTab = wishlistPage;
             }
         }
 
@@ -707,17 +761,18 @@ namespace GameVault
             }
         }
 
-        private void SaveWishlist(List<WishlistEntry> changed)
+        private bool SaveWishlist(List<WishlistEntry> changed)
         {
-            if (TrySave(() => storage.SaveWishlist(changed)))
-            {
-                wishlist = changed;
-                int platformCount = platformTabs.Count;
-                RegisterWishlistSources();
-                if (platformTabs.Count != platformCount)
-                    RefreshPlatformTabs();
-                RefreshView();
-            }
+            if (!TrySave(() => storage.SaveWishlist(changed)))
+                return false;
+
+            wishlist = changed;
+            int platformCount = platformTabs.Count;
+            RegisterWishlistSources();
+            if (platformTabs.Count != platformCount)
+                RefreshPlatformTabs();
+            RefreshView();
+            return true;
         }
 
         private bool TrySave(Action write)

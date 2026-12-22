@@ -37,6 +37,25 @@ namespace GameVault.Tests
         }
 
         [TestMethod]
+        [DataRow("title;target_platform;games", CsvImportKind.Wishlist)]
+        [DataRow(" Title ; GAMES ", CsvImportKind.Wishlist)]
+        [DataRow("title;platform;hours;completed", CsvImportKind.Library)]
+        [DataRow("title;completed", CsvImportKind.Library)]
+        [DataRow("title;platform", CsvImportKind.Unspecified)]
+        [DataRow("title", CsvImportKind.Unspecified)]
+        public void UnifiedImportDetectsDestinationFromTheHeader(string header, CsvImportKind expected)
+        {
+            Assert.AreEqual(expected, CsvLibrary.DetectImportKind(WriteInput(header + "\n")));
+        }
+
+        [TestMethod]
+        public void UnifiedImportRejectsMixedDestinationHeaders()
+        {
+            var path = WriteInput("title;target_platform;hours\n");
+            Assert.ThrowsExactly<InvalidDataException>(() => CsvLibrary.DetectImportKind(path));
+        }
+
+        [TestMethod]
         [DataRow("title;target_platform\nHades;switch2\n")]
         [DataRow("title;platform;games\nPack;switch2;\"Portal\nPortal 2\"\n")]
         public void WishlistCsvCannotBeImportedAsOwnedGames(string csv)
@@ -46,7 +65,7 @@ namespace GameVault.Tests
             var error = Assert.ThrowsExactly<InvalidDataException>(() =>
                 CsvLibrary.PreviewImport(path, platform, Array.Empty<GameEntry>()));
 
-            StringAssert.Contains(error.Message, "Importuj Wishlist");
+            StringAssert.Contains(error.Message, "To jest plik Wishlist");
             Assert.AreEqual(platform, CsvLibrary.PreviewWishlistImport(path, null, Array.Empty<WishlistEntry>())
                 .Single().Entry.TargetPlatform);
         }
