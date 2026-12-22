@@ -37,6 +37,45 @@ namespace GameVault.Tests
         }
 
         [TestMethod]
+        public void WishlistImportKeepsDifferentSourcesAndSkipsRepeats()
+        {
+            var steam = Platform.Find("steam");
+            var epic = Platform.Find("epic");
+            var source = WriteInput("title;platform\nHades;steam\nHades;epic\n hades ;EPIC\nCeleste;\nBad;---\n");
+            var existing = new[] { new WishlistEntry("Hades", steam) };
+            var preview = CsvLibrary.PreviewWishlistImport(source, steam, existing);
+            Assert.IsNull(preview[0].Entry);
+            Assert.AreEqual(epic, preview[1].Entry.TargetPlatform);
+            Assert.IsNull(preview[2].Entry);
+            Assert.AreEqual(steam, preview[3].Entry.TargetPlatform);
+            Assert.IsNull(preview[4].Entry);
+
+            using (var storage = new CsvLibrary(directory))
+            {
+                storage.SaveGames(new[] { new GameEntry("Hades", Platform.Find("gog")) });
+                storage.SaveWishlist(existing.Concat(preview.Where(row => row.Entry != null).Select(row => row.Entry)));
+                var wishes = storage.LoadWishlist();
+                Assert.AreEqual(3, wishes.Count);
+                Assert.IsTrue(CsvLibrary.PreviewWishlistImport(source, steam, wishes).All(row => row.Entry == null));
+                Assert.AreEqual("GOG", TitleMatching.PlatformNames(storage.LoadGames()));
+            }
+        }
+
+        [TestMethod]
+        public void WishlistImportUsesSourceForTitleOnlyFilesAndReadsLegacyHeader()
+        {
+            var source = WriteInput("title\nHades\n");
+            Assert.IsNull(CsvLibrary.PreviewWishlistImport(source, null, Array.Empty<WishlistEntry>()).Single().Entry);
+            var custom = Platform.Resolve("Ubisoft Connect");
+            Assert.AreEqual(custom, CsvLibrary.PreviewWishlistImport(source, custom, Array.Empty<WishlistEntry>())
+                .Single().Entry.TargetPlatform);
+
+            source = WriteInput("title;target_platform\nHades;gog\n");
+            Assert.AreEqual(Platform.Find("gog"), CsvLibrary.PreviewWishlistImport(source, custom, Array.Empty<WishlistEntry>())
+                .Single().Entry.TargetPlatform);
+        }
+
+        [TestMethod]
         public void WishlistFindsAllOwnedPlatformsAndRechecksAfterDeletion()
         {
             var steam = new GameEntry("Control", Platform.Find("steam"));

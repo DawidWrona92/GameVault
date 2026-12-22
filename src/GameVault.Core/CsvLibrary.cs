@@ -27,6 +27,24 @@ namespace GameVault.Core
         public bool IsDuplicate { get; }
     }
 
+    public sealed class WishlistImportRow
+    {
+        internal WishlistImportRow(long line, string title, Platform platform, WishlistEntry entry, string message)
+        {
+            Line = line;
+            Title = title;
+            Platform = platform;
+            Entry = entry;
+            Message = message;
+        }
+
+        public long Line { get; }
+        public string Title { get; }
+        public Platform Platform { get; }
+        public WishlistEntry Entry { get; }
+        public string Message { get; }
+    }
+
     public sealed class CsvLibrary : IDisposable
     {
         private const string LibraryHeader = "title;platform;hours;completed";
@@ -103,30 +121,61 @@ namespace GameVault.Core
 
         public List<WishlistEntry> LoadWishlist()
         {
-            var entries = new List<WishlistEntry>();
-            if (!File.Exists(WishlistPath))
-                return entries;
+            return File.Exists(WishlistPath)
+                ? ReadWishlist(WishlistPath, null, null).Select(row => row.Entry).ToList()
+                : new List<WishlistEntry>();
+        }
 
-            using (var csv = new CsvReader(WishlistPath, Utf8))
+        public static IReadOnlyList<WishlistImportRow> PreviewWishlistImport(string path, Platform fallbackPlatform,
+            IEnumerable<WishlistEntry> existing)
+        {
+            return ReadWishlist(path, fallbackPlatform, existing);
+        }
+
+        private static List<WishlistImportRow> ReadWishlist(string path, Platform fallbackPlatform,
+            IEnumerable<WishlistEntry> existing)
+        {
+            bool loading = existing == null;
+            var rows = new List<WishlistImportRow>();
+            var known = new HashSet<(string, Platform)>((existing ?? Enumerable.Empty<WishlistEntry>())
+                .Select(wish => (TitleMatching.Key(wish.Title), wish.TargetPlatform)));
+
+            using (var csv = new CsvReader(path, Utf8))
             {
-                var columns = ReadHeader(csv, WishlistPath, "title", "target_platform");
+                var columns = ReadHeader(csv, path, loading ? new[] { "title", "target_platform" } : new[] { "title" });
                 while (csv.TryRead(out var fields, out long line, out string error))
                 {
-                    if (error != null)
-                        throw InvalidRow(WishlistPath, line, error);
-                    if (fields.Length != columns.Count)
-                        throw InvalidRow(WishlistPath, line, "Niepoprawna liczba kolumn.");
+                    if (error != null || fields.Length != columns.Count)
+                    {
+                        error = error ?? "Niepoprawna liczba kolumn.";
+                        if (loading)
+                            throw InvalidRow(path, line, error);
+                        rows.Add(new WishlistImportRow(line, "", null, null, error));
+                        continue;
+                    }
+
                     var title = fields[columns["title"]];
-                    var id = fields[columns["target_platform"]];
-                    var platform = Platform.Resolve(id);
+                    var id = GetField(fields, columns, "target_platform");
+                    if (!loading && string.IsNullOrWhiteSpace(id))
+                        id = GetField(fields, columns, "platform");
+                    var platform = string.IsNullOrWhiteSpace(id) ? fallbackPlatform : Platform.Resolve(id);
                     if (string.IsNullOrWhiteSpace(title))
-                        throw InvalidRow(WishlistPath, line, "Brak tytułu.");
-                    if (!string.IsNullOrWhiteSpace(id) && platform == null)
-                        throw InvalidRow(WishlistPath, line, "Nieznana platforma.");
-                    entries.Add(new WishlistEntry(title, platform));
+                        error = "Brak tytułu.";
+                    else if (!string.IsNullOrWhiteSpace(id) && platform == null)
+                        error = "Niepoprawna platforma.";
+                    else if (!loading && platform == null)
+                        error = "Wybierz platformę źródłową.";
+                    else if (!loading && !known.Add((TitleMatching.Key(title), platform)))
+                        error = "Ta pozycja jest już na Wishliście z tej platformy.";
+
+                    if (loading && error != null)
+                        throw InvalidRow(path, line, error);
+                    var entry = error == null ? new WishlistEntry(title, platform) : null;
+                    rows.Add(new WishlistImportRow(line, title, platform, entry, error ?? "Do dodania"));
                 }
             }
-            return entries;
+
+            return rows;
         }
 
         public void SaveGames(IEnumerable<GameEntry> entries)

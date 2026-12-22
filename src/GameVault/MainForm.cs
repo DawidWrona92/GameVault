@@ -26,6 +26,7 @@ namespace GameVault
         private readonly Button edit = ActionButton("Edytuj");
         private readonly Button remove = ActionButton("Usuń");
         private readonly Button import = ActionButton("Importuj CSV…");
+        private readonly Button importWishlist = ActionButton("Importuj Wishlist…");
         private readonly Button export = ActionButton("Eksportuj bibliotekę…");
         private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
         private TabPage all;
@@ -43,11 +44,12 @@ namespace GameVault
             this.games = games;
             this.wishlist = wishlist;
             this.platformTabs = platformTabs;
-            foreach (var platform in games.Select(game => game.Platform).Concat(wishlist.Select(wish => wish.TargetPlatform)))
+            foreach (var platform in games.Select(game => game.Platform).Distinct())
             {
-                if (platform != null && !platformTabs.ContainsKey(platform))
+                if (!platformTabs.ContainsKey(platform))
                     platformTabs.Add(platform, true);
             }
+            RegisterWishlistSources();
 
             Text = "GameVault";
             Font = SystemFonts.MessageBoxFont;
@@ -71,7 +73,7 @@ namespace GameVault
 
             var actions = CreateToolbar(45);
             var options = ActionButton("Opcje…");
-            actions.Controls.AddRange(new Control[] { add, edit, remove, import, export, options });
+            actions.Controls.AddRange(new Control[] { add, edit, remove, importWishlist, import, export, options });
 
             var filters = CreateToolbar(37);
             var searchLabel = new Label { Text = "Szukaj", AutoSize = true, Margin = new Padding(4, 6, 3, 0) };
@@ -133,6 +135,7 @@ namespace GameVault
             edit.Click += (_, __) => EditEntry(true);
             remove.Click += (_, __) => RemoveEntry();
             import.Click += (_, __) => ImportGames();
+            importWishlist.Click += (_, __) => ImportWishlist();
             export.Click += (_, __) => ExportGames();
             options.Click += (_, __) => ShowOptions();
             Load += (_, __) =>
@@ -159,8 +162,9 @@ namespace GameVault
             AddColumn(grid, "Tytuł", 460);
             if (isWishlist)
             {
-                AddColumn(grid, "Preferowana platforma", 145);
-                AddColumn(grid, "W bibliotece", 345);
+                AddColumn(grid, "Platforma źródłowa", 145);
+                AddColumn(grid, "Powtórzenia na Wishliście", 220);
+                AddColumn(grid, "W bibliotece", 250);
             }
             else
             {
@@ -265,6 +269,7 @@ namespace GameVault
             edit.Visible = !showStatistics;
             remove.Visible = !showStatistics;
             search.Parent.Visible = !showStatistics;
+            importWishlist.Visible = IsWishlist;
             if (showStatistics)
                 statistics.RefreshStatistics(games, platformTabs.Keys);
             add.Enabled = grid != null;
@@ -293,7 +298,8 @@ namespace GameVault
                 grid.Rows.Clear();
                 if (IsWishlist)
                 {
-                    foreach (var wish in wishlist.Where(w => TitleMatching.Key(w.Title).Contains(query)))
+                    var wishesByTitle = wishlist.ToLookup(wish => TitleMatching.Key(wish.Title));
+                    foreach (var wish in wishlist.Where(entry => TitleMatching.Key(entry.Title).Contains(query)))
                     {
                         var matches = TitleMatching.Find(wish.Title, games);
                         var messages = new List<string>();
@@ -302,7 +308,12 @@ namespace GameVault
                         if (matches.Possible.Length > 0)
                             messages.Add("Możliwe dopasowanie: " + Describe(matches.Possible));
                         string result = messages.Count == 0 ? "Brak w bibliotece" : string.Join(Environment.NewLine, messages);
-                        var index = grid.Rows.Add(wish.Title, wish.TargetPlatform?.Name ?? "Dowolna", result);
+                        var otherSources = wishesByTitle[TitleMatching.Key(wish.Title)].Where(other => other != wish)
+                            .Select(other => other.TargetPlatform).Distinct()
+                            .Select(source => source?.Name ?? "Nieokreślona").OrderBy(source => source);
+                        var sources = string.Join(", ", otherSources);
+                        var index = grid.Rows.Add(wish.Title, wish.TargetPlatform?.Name ?? "Nieokreślona",
+                            sources.Length == 0 ? "" : "Jest też na: " + sources, result);
                         grid.Rows[index].Tag = wish;
                     }
                 }
@@ -437,6 +448,16 @@ namespace GameVault
                 {
                     if (dialog.ShowDialog(this) != DialogResult.OK)
                         return;
+                    var edited = dialog.Wish;
+                    var key = TitleMatching.Key(edited.Title);
+                    if (wishlist.Any(wish => wish != old && Equals(wish.TargetPlatform, edited.TargetPlatform)
+                        && TitleMatching.Key(wish.Title) == key))
+                    {
+                        MessageBox.Show(this, "Ten tytuł jest już na Wishliście z tej platformy.", "Wishlist",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return;
+                    }
+
                     var changed = new List<WishlistEntry>(wishlist);
                     if (old == null)
                         changed.Add(dialog.Wish);
@@ -634,11 +655,38 @@ namespace GameVault
             return true;
         }
 
+        private void ImportWishlist()
+        {
+            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv", Title = "Importuj Wishlist" })
+            {
+                if (file.ShowDialog(this) != DialogResult.OK)
+                    return;
+                using (var preview = new WishlistImportDialog(file.FileName, platformTabs.Keys, wishlist))
+                {
+                    if (preview.ShowDialog(this) == DialogResult.OK)
+                        SaveWishlist(wishlist.Concat(preview.Entries).ToList());
+                }
+            }
+        }
+
+        private void RegisterWishlistSources()
+        {
+            foreach (var source in wishlist.Select(wish => wish.TargetPlatform).Where(source => source != null).Distinct())
+            {
+                if (!platformTabs.ContainsKey(source))
+                    platformTabs.Add(source, false);
+            }
+        }
+
         private void SaveWishlist(List<WishlistEntry> changed)
         {
             if (TrySave(() => storage.SaveWishlist(changed)))
             {
                 wishlist = changed;
+                int platformCount = platformTabs.Count;
+                RegisterWishlistSources();
+                if (platformTabs.Count != platformCount)
+                    RefreshPlatformTabs();
                 RefreshView();
             }
         }

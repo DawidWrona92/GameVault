@@ -48,12 +48,12 @@ namespace GameVault
             AddField(layout, 0, "Tytuł", titleBox);
 
             if (wishlist)
-                platformBox.Items.Add("Dowolna");
+                platformBox.Items.Add("Nieokreślona");
             foreach (var item in platforms)
                 platformBox.Items.Add(item);
             platformBox.SelectedIndex = platform == null ? (wishlist ? 0 : -1) : platformBox.Items.IndexOf(platform);
             platformBox.Enabled = !fixedPlatform;
-            AddField(layout, 1, wishlist ? "Preferowana platforma" : "Platforma", platformBox);
+            AddField(layout, 1, wishlist ? "Platforma źródłowa" : "Platforma", platformBox);
 
             if (!wishlist)
             {

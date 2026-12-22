@@ -18,7 +18,8 @@ Prywatna biblioteka gier na Windows. Dane są przechowywane lokalnie i aplikacja
 - W **Opcjach** możesz dodać własną platformę lub odznaczyć jej zakładkę. Ukryte zakładki można przywrócić. Gry nadal są w widoku „Wszystkie gry”, statystykach i eksporcie.
 - **Importuj CSV…** działa z każdej zakładki. Platformę odczytuje z kolumny `platform`. Podanie nazwy nowej platformy tworzy zakładkę, a import na ukrytą platformę ją przywraca. Dla pustej lub brakującej kolumny wybierz platformę w podglądzie. Po dodaniu kopii aplikacja przełączy się na ich platformę albo na „Wszystkie gry”, jeśli dodano je na kilku platformach.
 - CSV ma kodowanie UTF-8 i separator średnik. Kolumna `title` jest wymagana. Opcjonalne kolumny `hours` i `completed` używają kropki dziesiętnej oraz wartości `true` lub `false`. Podgląd pokazuje wpisy do dodania i powody pominięcia pozostałych. Ponowny import zachowuje postęp istniejących wpisów.
-- **Wishlist** porównuje tytuły z całą biblioteką. Przy dopasowaniu pokazuje posiadane platformy, a różnice w nazwach niektórych edycji zgłasza jako sugestie.
+- Na karcie **Wishlist** użyj **Importuj Wishlist…**, by połączyć listy z różnych platform. CSV ma nagłówek `title;platform` lub sam `title`. W tym drugim przypadku wybierz źródło w podglądzie. Ten sam tytuł z innej platformy pozostaje osobnym wpisem. Ponowny import tego samego tytułu z tej samej platformy jest pomijany.
+- **Powtórzenia na Wishliście** pokazują pozostałe źródła tego samego tytułu. **W bibliotece** pokazuje posiadane platformy oraz możliwe dopasowania, np. inne edycje.
 - Pliki `library.csv` i `wishlist.csv` znajdują się w `%LOCALAPPDATA%\GameVault`. Do ręcznej edycji lub skopiowania danych zamknij aplikację.
 
 Przykładowe pliki do importu są w katalogu [examples](examples). Dostępne identyfikatory platform i logikę duplikatów opisują [wymagania](docs/wymagania.md).
