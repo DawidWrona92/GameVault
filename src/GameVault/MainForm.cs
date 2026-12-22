@@ -93,13 +93,18 @@ namespace GameVault
             edit.Click += (_, __) => EditEntry(true);
             remove.Click += (_, __) => RemoveEntry();
             import.Click += (_, __) => ImportGames();
-            RefreshView();
+            Load += (_, __) =>
+            {
+                if (tabs.SelectedTab == null)
+                    tabs.SelectedTab = all;
+                RefreshView();
+            };
         }
 
         private bool IsWishlist => tabs.SelectedTab == wishlistPage;
         private Platform ActivePlatform => tabs.SelectedTab?.Tag as Platform;
-        private DataGridView ActiveGrid => (DataGridView)tabs.SelectedTab.Controls[0];
-        private object SelectedEntry => ActiveGrid.CurrentRow?.Tag;
+        private DataGridView ActiveGrid => tabs.SelectedTab?.Controls[0] as DataGridView;
+        private object SelectedEntry => ActiveGrid?.CurrentRow?.Tag;
 
         private TabPage AddPage(string title, Platform platform, bool isWishlist)
         {
@@ -200,7 +205,16 @@ namespace GameVault
         private void RefreshView()
         {
             var grid = ActiveGrid;
-            var selected = SelectedEntry;
+            add.Enabled = grid != null;
+            import.Enabled = grid != null;
+            if (grid == null)
+            {
+                UpdateSelection();
+                status.Text = "";
+                return;
+            }
+
+            var selected = grid.CurrentRow?.Tag;
             var sortColumn = grid.SortedColumn;
             var direction = grid.SortOrder == SortOrder.Descending
                 ? ListSortDirection.Descending : ListSortDirection.Ascending;
@@ -268,8 +282,6 @@ namespace GameVault
 
         private void UpdateSelection()
         {
-            if (tabs.SelectedTab == null)
-                return;
             edit.Enabled = SelectedEntry != null;
             remove.Enabled = edit.Enabled;
         }
