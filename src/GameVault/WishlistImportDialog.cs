@@ -14,7 +14,7 @@ namespace GameVault
         public WishlistImportDialog(string path, IEnumerable<Platform> platforms, IEnumerable<WishlistEntry> existing)
         {
             Text = "Podgląd importu Wishlist";
-            Font = SystemFonts.MessageBoxFont;
+            Font = WindowAppearance.InterfaceFont;
             AutoScaleMode = AutoScaleMode.Font;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
@@ -51,6 +51,7 @@ namespace GameVault
             Controls.Add(buttons);
             Controls.Add(summary);
             Controls.Add(header);
+            WindowAppearance.StyleDialog(this, add);
             platform.SelectedIndexChanged += (_, __) => RefreshPreview();
             RefreshPreview();
 

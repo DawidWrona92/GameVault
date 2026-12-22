@@ -30,7 +30,7 @@ namespace GameVault
         {
             this.wishlist = wishlist;
             Text = editing ? "Edytuj wpis" : wishlist ? "Dodaj do Wishlist" : "Dodaj grę";
-            Font = SystemFonts.MessageBoxFont;
+            Font = WindowAppearance.InterfaceFont;
             AutoScaleMode = AutoScaleMode.Font;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
@@ -90,6 +90,7 @@ namespace GameVault
             layout.Controls.Add(buttons, 0, 4);
             layout.SetColumnSpan(buttons, 2);
             Controls.Add(layout);
+            WindowAppearance.StyleDialog(this, save);
             ActiveControl = titleBox;
         }
 

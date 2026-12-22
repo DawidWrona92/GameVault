@@ -16,7 +16,7 @@ namespace GameVault
         public OptionsDialog(IReadOnlyDictionary<Platform, bool> current, AppearancePalette palette)
         {
             Text = "Opcje";
-            Font = SystemFonts.MessageBoxFont;
+            Font = WindowAppearance.InterfaceFont;
             AutoScaleMode = AutoScaleMode.Font;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
@@ -63,6 +63,7 @@ namespace GameVault
             pages.TabPages.Add(appearancePage);
             Controls.Add(pages);
             Controls.Add(actions);
+            WindowAppearance.StyleDialog(this, save);
         }
 
         public AppearancePalette Palette => appearance.Palette;

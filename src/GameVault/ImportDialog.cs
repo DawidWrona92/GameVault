@@ -17,7 +17,7 @@ namespace GameVault
             IReadOnlyDictionary<Platform, bool> platformTabs)
         {
             Text = "Podgląd importu biblioteki";
-            Font = SystemFonts.MessageBoxFont;
+            Font = WindowAppearance.InterfaceFont;
             AutoScaleMode = AutoScaleMode.Font;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
@@ -58,6 +58,7 @@ namespace GameVault
             Controls.Add(buttons);
             Controls.Add(summary);
             Controls.Add(header);
+            WindowAppearance.StyleDialog(this, add);
             platform.SelectedIndexChanged += (_, __) => RefreshPreview();
             RefreshPreview();
 

@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets/GameVault.ico</ApplicationIcon>
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Assets/GameVault.ico" LogicalName="GameVault.AppIcon" />
     <InternalsVisibleTo Include="GameVault.Tests" />
     <Reference Include="System.Configuration" />
     <ProjectReference Include="../GameVault.Core/GameVault.Core.csproj" />

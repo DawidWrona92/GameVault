@@ -54,7 +54,8 @@ namespace GameVault
             RegisterWishlistSources();
 
             Text = "GameVault";
-            Font = SystemFonts.MessageBoxFont;
+            Icon = WindowAppearance.AppIcon;
+            Font = WindowAppearance.InterfaceFont;
             AutoScaleMode = AutoScaleMode.Font;
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1080, 670);
@@ -68,9 +69,15 @@ namespace GameVault
                 ForeColor = Color.White,
                 BackColor = Color.FromArgb(27, 38, 59),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(14, 0, 0, 0),
+                Padding = new Padding(58, 0, 0, 0),
                 Dock = DockStyle.Top,
                 Height = 62
+            };
+            header.Paint += (_, e) =>
+            {
+                int size = header.Height * 58 / 100;
+                e.Graphics.DrawIcon(WindowAppearance.AppIcon,
+                    new Rectangle((header.Height - size) / 2, (header.Height - size) / 2, size, size));
             };
 
             var actions = CreateToolbar(45);
@@ -585,9 +592,8 @@ namespace GameVault
             ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(BackColor);
             header.BackColor = highContrast ? SystemColors.Control : palette.Get(AppearancePalette.Header);
             header.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(header.BackColor);
-            add.UseVisualStyleBackColor = highContrast;
-            add.BackColor = highContrast ? SystemColors.Control : palette.Get(AppearancePalette.Accent);
-            add.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(add.BackColor);
+            foreach (var button in add.Parent.Controls.OfType<Button>())
+                WindowAppearance.StyleButton(button, palette.Get(AppearancePalette.Accent), button == add);
             foreach (TabPage page in tabs.TabPages)
                 ApplyColors(page);
             foreach (var page in platformPages.Values.Where(page => page.Parent == null))
@@ -598,7 +604,6 @@ namespace GameVault
         private void ApplyColors(Control control)
         {
             bool highContrast = SystemInformation.HighContrast;
-            var accent = palette.Get(AppearancePalette.Accent);
             if (control is TabPage page)
             {
                 page.UseVisualStyleBackColor = false;
@@ -606,19 +611,7 @@ namespace GameVault
                 page.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(page.BackColor);
             }
             if (control is DataGridView grid)
-            {
-                grid.EnableHeadersVisualStyles = false;
-                grid.BackgroundColor = highContrast ? SystemColors.Window : Color.White;
-                grid.GridColor = highContrast ? SystemColors.ControlDark : AppearancePalette.Mix(Color.White, accent, 15);
-                grid.DefaultCellStyle.BackColor = grid.BackgroundColor;
-                grid.DefaultCellStyle.ForeColor = highContrast ? SystemColors.WindowText : Color.FromArgb(30, 43, 61);
-                grid.DefaultCellStyle.SelectionBackColor = highContrast ? SystemColors.Highlight : accent;
-                grid.DefaultCellStyle.SelectionForeColor = highContrast ? SystemColors.HighlightText : AppearancePalette.TextOn(accent);
-                grid.AlternatingRowsDefaultCellStyle.BackColor = highContrast ? SystemColors.Window : AppearancePalette.Mix(Color.White, accent, 6);
-                grid.ColumnHeadersDefaultCellStyle.BackColor = highContrast ? SystemColors.Control : AppearancePalette.Mix(Color.White, accent, 14);
-                grid.ColumnHeadersDefaultCellStyle.ForeColor = highContrast ? SystemColors.ControlText
-                    : AppearancePalette.TextOn(grid.ColumnHeadersDefaultCellStyle.BackColor);
-            }
+                WindowAppearance.StyleGrid(grid, palette);
 
             foreach (Control child in control.Controls)
                 ApplyColors(child);
@@ -754,7 +747,7 @@ namespace GameVault
             using (var dialog = new Form
             {
                 Text = "Wybierz cel importu",
-                Font = SystemFonts.MessageBoxFont,
+                Font = WindowAppearance.InterfaceFont,
                 AutoScaleMode = AutoScaleMode.Font,
                 ClientSize = new Size(425, 126),
                 FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -778,6 +771,7 @@ namespace GameVault
                 dialog.CancelButton = cancel;
                 dialog.Controls.Add(instructions);
                 dialog.Controls.Add(buttons);
+                WindowAppearance.StyleDialog(dialog);
 
                 var result = dialog.ShowDialog(this);
                 if (result == DialogResult.Yes)
