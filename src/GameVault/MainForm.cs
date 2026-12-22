@@ -27,6 +27,11 @@ namespace GameVault
         private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
         private TabPage all;
         private TabPage wishlistPage;
+        private TabPage statisticsPage;
+        private readonly StatisticsView statistics = new StatisticsView();
+        private readonly HashSet<string> expandedTitles = new HashSet<string>();
+        private int overviewSortColumn;
+        private bool overviewDescending;
 
         public MainForm(CsvLibrary storage, List<GameEntry> games, List<WishlistEntry> wishlist)
         {
@@ -63,10 +68,35 @@ namespace GameVault
             foreach (var platform in Platform.All)
                 platformFilter.Items.Add(platform);
 
-            all = AddPage("Wszystkie gry", null, false);
+            all = AddPage("Wszystkie gry", null, false, grouped: true);
+            var overview = (DataGridView)all.Controls[0];
+            overview.ColumnHeaderMouseClick += (_, e) =>
+            {
+                if (e.Button != MouseButtons.Left)
+                    return;
+                overviewDescending = overviewSortColumn == e.ColumnIndex && !overviewDescending;
+                overviewSortColumn = e.ColumnIndex;
+                RefreshView();
+            };
+            overview.CellClick += (_, e) =>
+            {
+                if (e.RowIndex >= 0 && e.ColumnIndex == 0)
+                    ToggleGroup(overview.Rows[e.RowIndex].Tag);
+            };
+            overview.KeyDown += (_, e) =>
+            {
+                if ((e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) && SelectedEntry is string)
+                {
+                    e.SuppressKeyPress = true;
+                    ToggleGroup(SelectedEntry);
+                }
+            };
             foreach (var platform in Platform.All)
                 AddPage(platform.Name, platform, false);
             wishlistPage = AddPage("Wishlist", null, true);
+            statisticsPage = new TabPage("Statystyki");
+            statisticsPage.Controls.Add(statistics);
+            tabs.TabPages.Add(statisticsPage);
 
             var footer = new StatusStrip { SizingGrip = false };
             footer.Items.Add(status);
@@ -106,7 +136,7 @@ namespace GameVault
         private DataGridView ActiveGrid => tabs.SelectedTab?.Controls[0] as DataGridView;
         private object SelectedEntry => ActiveGrid?.CurrentRow?.Tag;
 
-        private TabPage AddPage(string title, Platform platform, bool isWishlist)
+        private TabPage AddPage(string title, Platform platform, bool isWishlist, bool grouped = false)
         {
             var page = new TabPage(title) { Tag = platform, Padding = new Padding(5) };
             var grid = CreateGrid();
@@ -118,14 +148,20 @@ namespace GameVault
             }
             else
             {
-                AddColumn(grid, "Platforma", 130);
+                AddColumn(grid, "Platforma", grouped ? 225 : 130);
                 var hours = AddColumn(grid, "Godziny", 85);
                 hours.ValueType = typeof(decimal);
                 hours.DefaultCellStyle.FormatProvider = Polish;
                 hours.DefaultCellStyle.Format = "G";
                 hours.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
                 AddColumn(grid, "Ukończona", 85);
-                AddColumn(grid, "Inne platformy", 230);
+                if (!grouped)
+                    AddColumn(grid, "Inne platformy", 230);
+            }
+            if (grouped)
+            {
+                foreach (DataGridViewColumn column in grid.Columns)
+                    column.SortMode = DataGridViewColumnSortMode.Programmatic;
             }
             grid.SelectionChanged += (_, __) => UpdateSelection();
             grid.CellDoubleClick += (_, e) =>
@@ -205,6 +241,11 @@ namespace GameVault
         private void RefreshView()
         {
             var grid = ActiveGrid;
+            bool showStatistics = tabs.SelectedTab == statisticsPage;
+            add.Parent.Visible = !showStatistics;
+            search.Parent.Visible = !showStatistics;
+            if (showStatistics)
+                statistics.RefreshStatistics(games);
             add.Enabled = grid != null;
             import.Enabled = grid != null;
             if (grid == null)
@@ -246,9 +287,13 @@ namespace GameVault
                         grid.Rows[index].Tag = wish;
                     }
                 }
+                else if (showAll)
+                {
+                    RenderGroupedGames(grid, groups, query);
+                }
                 else
                 {
-                    var platform = showAll ? platformFilter.SelectedItem as Platform : ActivePlatform;
+                    var platform = ActivePlatform;
                     foreach (var game in games)
                     {
                         var key = TitleMatching.Key(game.Title);
@@ -264,10 +309,11 @@ namespace GameVault
                     }
                 }
 
-                grid.Sort(sortColumn ?? grid.Columns[0], direction);
+                if (!showAll)
+                    grid.Sort(sortColumn ?? grid.Columns[0], direction);
                 if (selected != null)
                 {
-                    var row = grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(candidate => candidate.Tag == selected);
+                    var row = grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(candidate => Equals(candidate.Tag, selected));
                     if (row != null)
                         grid.CurrentCell = row.Cells[0];
                 }
@@ -280,15 +326,89 @@ namespace GameVault
             status.Text = grid.RowCount == 0 ? "Brak wpisów w tym widoku" : $"Widoczne wpisy: {grid.RowCount}";
         }
 
+        private void ToggleGroup(object entry)
+        {
+            if (!(entry is string key))
+                return;
+            if (!expandedTitles.Remove(key))
+                expandedTitles.Add(key);
+            var grid = ActiveGrid;
+            int firstVisibleRow = grid.FirstDisplayedScrollingRowIndex;
+            RefreshView();
+            if (firstVisibleRow >= 0 && firstVisibleRow < grid.RowCount)
+                grid.FirstDisplayedScrollingRowIndex = firstVisibleRow;
+        }
+
+        private void RenderGroupedGames(DataGridView grid, ILookup<string, GameEntry> groups, string query)
+        {
+            var platform = platformFilter.SelectedItem as Platform;
+            var visible = groups.Where(group => group.Key.Contains(query) && (!copiesFilter.Checked || group.Count() > 1))
+                .Select(group => new
+                {
+                    Group = group,
+                    Copies = group.Where(game => (platform == null || platform == game.Platform)
+                        && (completionFilter.SelectedIndex == 0 || game.Completed == (completionFilter.SelectedIndex == 1)))
+                        .OrderBy(game => game.Platform.Name).ToList()
+                })
+                .Where(group => group.Copies.Count > 0)
+                .OrderBy(group => group.Group.First().Title)
+                .ToList();
+
+            switch (overviewSortColumn)
+            {
+                case 1:
+                    visible = visible.OrderBy(group => TitleMatching.PlatformNames(group.Group)).ToList();
+                    break;
+                case 2:
+                    visible = visible.OrderBy(group => group.Group.Count() == 1 ? group.Group.First().Hours : (decimal?)null).ToList();
+                    break;
+                case 3:
+                    visible = visible.OrderBy(group => group.Group.Count() == 1 ? group.Group.First().Completed : (bool?)null).ToList();
+                    break;
+            }
+            if (overviewDescending)
+                visible.Reverse();
+
+            foreach (DataGridViewColumn column in grid.Columns)
+                column.HeaderCell.SortGlyphDirection = column.Index != overviewSortColumn ? SortOrder.None
+                    : overviewDescending ? SortOrder.Descending : SortOrder.Ascending;
+
+            foreach (var item in visible)
+            {
+                bool grouped = item.Group.Count() > 1;
+                if (grouped)
+                {
+                    bool expanded = expandedTitles.Contains(item.Group.Key);
+                    var index = grid.Rows.Add((expanded ? "▼ " : "▶ ") + item.Group.First().Title,
+                        TitleMatching.PlatformNames(item.Group), null, null);
+                    var row = grid.Rows[index];
+                    row.Tag = item.Group.Key;
+                    row.DefaultCellStyle.BackColor = Color.FromArgb(230, 238, 250);
+                    row.Cells[0].ToolTipText = "Kliknij lub naciśnij Enter, aby rozwinąć lub zwinąć kopie.";
+                    if (!expanded)
+                        continue;
+                }
+
+                foreach (var game in item.Copies)
+                {
+                    var index = grid.Rows.Add(game.Title, game.Platform.Name, game.Hours, game.Completed ? "Tak" : "Nie");
+                    var row = grid.Rows[index];
+                    row.Tag = game;
+                    if (grouped)
+                        row.Cells[0].Style.Padding = new Padding(25, 4, 5, 4);
+                }
+            }
+        }
+
         private void UpdateSelection()
         {
-            edit.Enabled = SelectedEntry != null;
+            edit.Enabled = SelectedEntry is GameEntry || SelectedEntry is WishlistEntry;
             remove.Enabled = edit.Enabled;
         }
 
         private void EditEntry(bool editing)
         {
-            if (editing && SelectedEntry == null)
+            if (editing && !(SelectedEntry is GameEntry || SelectedEntry is WishlistEntry))
                 return;
 
             if (IsWishlist)

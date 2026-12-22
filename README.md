@@ -12,6 +12,8 @@ Prywatna biblioteka gier na Windows. Dane są przechowywane lokalnie i aplikacja
 
 - W zakładce platformy użyj **Dodaj grę**. Czas przyjmuje ułamki, np. `12,5`. Dwuklik w wiersz otwiera edycję.
 - W widoku **Wszystkie gry** możesz wyszukiwać tytuły oraz filtrować gry po platformie, ukończeniu i posiadaniu kopii na kilku platformach.
+- Wiersz gry na kilku platformach pokazuje je razem. Kliknij strzałkę przy tytule albo naciśnij Enter na wierszu, aby wyświetlić poszczególne kopie i edytować ich postęp.
+- **Statystyki** pokazują liczbę unikalnych tytułów, liczbę kopii, sumę godzin ze wszystkich kopii, liczby gier na platformach oraz listę tytułów posiadanych na kilku platformach.
 - **Importuj CSV…** w widoku zbiorczym przyjmuje plik z kolumnami `title;platform` i opcjonalnie `hours;completed`. W konkretnej zakładce wystarczy kolumna `title`. Plik ma kodowanie UTF-8, separator średnik, kropkę w liczbie godzin i status `true` lub `false`. Podgląd pokazuje wpisy do dodania i powody pominięcia pozostałych.
 - **Wishlist** porównuje tytuły z całą biblioteką. Przy dopasowaniu pokazuje posiadane platformy, a różnice w nazwach niektórych edycji zgłasza jako sugestie.
 - Pliki `library.csv` i `wishlist.csv` znajdują się w `%LOCALAPPDATA%\GameVault`. Do ręcznej edycji lub skopiowania danych zamknij aplikację.

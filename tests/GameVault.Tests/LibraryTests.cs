@@ -55,6 +55,33 @@ namespace GameVault.Tests
         }
 
         [TestMethod]
+        public void StatisticsDistinguishTitlesFromCopiesAndIncludeEveryPlatform()
+        {
+            var steam = Platform.Find("steam");
+            var epic = Platform.Find("epic");
+            var xbox = Platform.Find("xbox");
+            var entries = new[]
+            {
+                new GameEntry("Shadowrun Returns", steam, 2.5m),
+                new GameEntry(" shadowrun  returns ", epic, 4m),
+                new GameEntry("Shadowrun: Dragonfall - Director's Cut", epic, 1.25m)
+            };
+
+            var statistics = new LibraryStatistics(entries);
+            Assert.AreEqual(2, statistics.TitleCount);
+            Assert.AreEqual(3, statistics.CopyCount);
+            Assert.AreEqual(7.75, statistics.TotalHours);
+            Assert.AreEqual(1, statistics.CopiesByPlatform[steam].Count());
+            Assert.AreEqual(2, statistics.CopiesByPlatform[epic].Count());
+            Assert.AreEqual(0, statistics.CopiesByPlatform[xbox].Count());
+            CollectionAssert.AreEqual(entries.Take(2).ToArray(), statistics.Duplicates.Single().ToArray());
+
+            var afterDeletion = new LibraryStatistics(entries.Skip(1));
+            Assert.AreEqual(0, afterDeletion.Duplicates.Count);
+            Assert.AreEqual(5.25, afterDeletion.TotalHours);
+        }
+
+        [TestMethod]
         public void LibraryAndWishlistRoundTripAcrossSessions()
         {
             var steam = Platform.Find("steam");
