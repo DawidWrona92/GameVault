@@ -10,4 +10,9 @@
     <PackageReference Include="MSTest.TestFramework" Version="3.10.4" />
     <ProjectReference Include="../../src/GameVault.Core/GameVault.Core.csproj" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <ProjectReference Include="../../src/GameVault/GameVault.csproj" />
+  </ItemGroup>
 </Project>

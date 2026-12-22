@@ -100,12 +100,12 @@ namespace GameVault
                     ToggleGroup(SelectedEntry);
                 }
             };
+            tabs.Multiline = true;
+            RefreshPlatformTabs();
             wishlistPage = AddPage("Wishlist", null, true);
             statisticsPage = new TabPage("Statystyki");
             statisticsPage.Controls.Add(statistics);
             tabs.TabPages.Add(statisticsPage);
-            tabs.Multiline = true;
-            RefreshPlatformTabs();
 
             var footer = new StatusStrip { SizingGrip = false };
             footer.Items.Add(status);
@@ -558,7 +558,11 @@ namespace GameVault
                 bool attached = tabs.TabPages.Contains(page);
                 if (pair.Value && !attached)
                 {
-                    tabs.TabPages.Insert(tabs.TabPages.IndexOf(wishlistPage), page);
+                    // Use Add during construction so WinForms can register every page before creating its handle.
+                    if (wishlistPage == null)
+                        tabs.TabPages.Add(page);
+                    else
+                        tabs.TabPages.Insert(tabs.TabPages.IndexOf(wishlistPage), page);
                     if (created && IsHandleCreated)
                         ColumnWidthSettings.Restore(page);
                 }
