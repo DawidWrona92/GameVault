@@ -11,7 +11,10 @@ namespace GameVault
     {
         public IReadOnlyList<GameEntry> Entries { get; private set; } = Array.Empty<GameEntry>();
 
-        public ImportDialog(Func<Platform, IReadOnlyList<ImportRow>> readRows, Platform defaultPlatform)
+        public IReadOnlyList<Platform> TargetPlatforms { get; private set; } = Array.Empty<Platform>();
+
+        public ImportDialog(Func<Platform, IReadOnlyList<ImportRow>> readRows, Platform defaultPlatform,
+            IReadOnlyDictionary<Platform, bool> platformTabs)
         {
             Text = "Podgląd importu CSV";
             Font = SystemFonts.MessageBoxFont;
@@ -30,7 +33,7 @@ namespace GameVault
             MainForm.AddColumn(grid, "Wynik", 310);
             var platform = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
             platform.Items.Add("Wybierz platformę");
-            foreach (var item in Platform.All)
+            foreach (var item in platformTabs.Keys)
                 platform.Items.Add(item);
             platform.SelectedIndex = defaultPlatform == null ? 0 : platform.Items.IndexOf(defaultPlatform);
 
@@ -62,6 +65,7 @@ namespace GameVault
             {
                 grid.Rows.Clear();
                 Entries = Array.Empty<GameEntry>();
+                TargetPlatforms = Array.Empty<Platform>();
                 add.Enabled = false;
                 IReadOnlyList<ImportRow> rows;
                 try
@@ -81,8 +85,16 @@ namespace GameVault
                         game == null ? "" : game.Completed ? "Tak" : "Nie", row.Message);
                 }
                 Entries = rows.Where(row => row.Entry != null).Select(row => row.Entry).ToArray();
-                add.Enabled = Entries.Count > 0;
+                TargetPlatforms = rows.Where(row => row.Entry != null ||
+                        (row.IsDuplicate && platformTabs.TryGetValue(row.Platform, out bool visible) && !visible))
+                    .Select(row => row.Platform).Distinct().ToArray();
+                var toOpen = TargetPlatforms.Where(target => !platformTabs.TryGetValue(target, out bool visible) || !visible);
+                var names = string.Join(", ", toOpen.Select(target => target.Name));
+                add.Enabled = TargetPlatforms.Count > 0;
+                add.Text = Entries.Count > 0 ? "Dodaj poprawne wpisy" : "Otwórz zakładki";
                 summary.Text = $"Do dodania: {Entries.Count}   •   Pominięte: {rows.Count - Entries.Count}";
+                if (names.Length > 0)
+                    summary.Text += Environment.NewLine + "Zakładki do otwarcia: " + names;
             }
         }
     }

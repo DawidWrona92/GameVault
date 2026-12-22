@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
@@ -20,7 +21,7 @@ namespace GameVault
         private readonly CheckBox completedBox = new CheckBox { Text = "Ukończona", AutoSize = true };
         private readonly bool wishlist;
 
-        private EntryDialog(bool wishlist, bool editing, string title, Platform platform, bool fixedPlatform)
+        private EntryDialog(bool wishlist, bool editing, string title, Platform platform, bool fixedPlatform, IEnumerable<Platform> platforms)
         {
             this.wishlist = wishlist;
             Text = editing ? "Edytuj wpis" : wishlist ? "Dodaj do Wishlist" : "Dodaj grę";
@@ -48,7 +49,7 @@ namespace GameVault
 
             if (wishlist)
                 platformBox.Items.Add("Dowolna");
-            foreach (var item in Platform.All)
+            foreach (var item in platforms)
                 platformBox.Items.Add(item);
             platformBox.SelectedIndex = platform == null ? (wishlist ? 0 : -1) : platformBox.Items.IndexOf(platform);
             platformBox.Enabled = !fixedPlatform;
@@ -78,15 +79,15 @@ namespace GameVault
             ActiveControl = titleBox;
         }
 
-        public EntryDialog(GameEntry entry, Platform fixedPlatform)
-            : this(false, entry != null, entry?.Title, entry?.Platform ?? fixedPlatform, fixedPlatform != null)
+        public EntryDialog(GameEntry entry, Platform fixedPlatform, IEnumerable<Platform> platforms)
+            : this(false, entry != null, entry?.Title, entry?.Platform ?? fixedPlatform, fixedPlatform != null, platforms)
         {
             hoursBox.Text = (entry?.Hours ?? 0m).ToString(Polish);
             completedBox.Checked = entry?.Completed ?? false;
         }
 
-        public EntryDialog(WishlistEntry entry)
-            : this(true, entry != null, entry?.Title, entry?.TargetPlatform, false)
+        public EntryDialog(WishlistEntry entry, IEnumerable<Platform> platforms)
+            : this(true, entry != null, entry?.Title, entry?.TargetPlatform, false, platforms)
         {
         }
 

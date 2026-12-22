@@ -42,14 +42,14 @@ namespace GameVault
             Controls.Add(layout);
         }
 
-        public void RefreshStatistics(IEnumerable<GameEntry> games)
+        public void RefreshStatistics(IEnumerable<GameEntry> games, IEnumerable<Platform> libraryPlatforms)
         {
             var statistics = new LibraryStatistics(games);
             summary.Text = $"Unikalne tytuły: {statistics.TitleCount}   •   Kopie: {statistics.CopyCount}   •   Łącznie godzin: {statistics.TotalHours.ToString("G15", Polish)}";
             duplicateLabel.Text = $"Tytuły na kilku platformach: {statistics.Duplicates.Count}";
 
             platforms.Rows.Clear();
-            foreach (var platform in Platform.All)
+            foreach (var platform in libraryPlatforms)
                 platforms.Rows.Add(platform.Name, statistics.CopiesByPlatform[platform].Count());
 
             duplicates.Rows.Clear();

@@ -73,8 +73,8 @@ namespace GameVault.Core
 
         public static string PlatformNames(IEnumerable<GameEntry> entries)
         {
-            return string.Join(", ", entries.Select(entry => entry.Platform.Name)
-                .Distinct().OrderBy(name => name));
+            return string.Join(", ", entries.Select(entry => entry.Platform).Distinct()
+                .Select(platform => platform.Name).OrderBy(name => name));
         }
     }
 }

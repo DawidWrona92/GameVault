@@ -15,6 +15,8 @@ namespace GameVault
         private readonly CsvLibrary storage;
         private List<GameEntry> games;
         private List<WishlistEntry> wishlist;
+        private Dictionary<Platform, bool> platformTabs;
+        private readonly Dictionary<Platform, TabPage> platformPages = new Dictionary<Platform, TabPage>();
         private readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
         private readonly TextBox search = new TextBox { Width = 200, AccessibleName = "Szukaj po tytule" };
         private readonly ComboBox platformFilter = Filter("Wszystkie platformy");
@@ -34,11 +36,18 @@ namespace GameVault
         private int overviewSortColumn;
         private bool overviewDescending;
 
-        public MainForm(CsvLibrary storage, List<GameEntry> games, List<WishlistEntry> wishlist)
+        public MainForm(CsvLibrary storage, List<GameEntry> games, List<WishlistEntry> wishlist,
+            Dictionary<Platform, bool> platformTabs)
         {
             this.storage = storage;
             this.games = games;
             this.wishlist = wishlist;
+            this.platformTabs = platformTabs;
+            foreach (var platform in games.Select(game => game.Platform).Concat(wishlist.Select(wish => wish.TargetPlatform)))
+            {
+                if (platform != null && !platformTabs.ContainsKey(platform))
+                    platformTabs.Add(platform, true);
+            }
 
             Text = "GameVault";
             Font = SystemFonts.MessageBoxFont;
@@ -61,13 +70,12 @@ namespace GameVault
             };
 
             var actions = CreateToolbar(45);
-            actions.Controls.AddRange(new Control[] { add, edit, remove, import, export });
+            var options = ActionButton("Opcje…");
+            actions.Controls.AddRange(new Control[] { add, edit, remove, import, export, options });
 
             var filters = CreateToolbar(37);
             var searchLabel = new Label { Text = "Szukaj", AutoSize = true, Margin = new Padding(4, 6, 3, 0) };
             filters.Controls.AddRange(new Control[] { searchLabel, search, platformFilter, completionFilter, copiesFilter });
-            foreach (var platform in Platform.All)
-                platformFilter.Items.Add(platform);
 
             all = AddPage("Wszystkie gry", null, false, grouped: true);
             var overview = (DataGridView)all.Controls[0];
@@ -92,12 +100,12 @@ namespace GameVault
                     ToggleGroup(SelectedEntry);
                 }
             };
-            foreach (var platform in Platform.All)
-                AddPage(platform.Name, platform, false);
             wishlistPage = AddPage("Wishlist", null, true);
             statisticsPage = new TabPage("Statystyki");
             statisticsPage.Controls.Add(statistics);
             tabs.TabPages.Add(statisticsPage);
+            tabs.Multiline = true;
+            RefreshPlatformTabs();
 
             var footer = new StatusStrip { SizingGrip = false };
             footer.Items.Add(status);
@@ -125,6 +133,7 @@ namespace GameVault
             remove.Click += (_, __) => RemoveEntry();
             import.Click += (_, __) => ImportGames();
             export.Click += (_, __) => ExportGames();
+            options.Click += (_, __) => ShowOptions();
             Load += (_, __) =>
             {
                 ColumnWidthSettings.Restore(this);
@@ -144,7 +153,8 @@ namespace GameVault
         {
             var page = new TabPage(title) { Tag = platform, Padding = new Padding(5) };
             var grid = CreateGrid();
-            grid.Name = isWishlist ? "wishlist" : platform?.Id ?? "overview";
+            grid.Name = isWishlist ? "wishlist" : platform == null ? "overview"
+                : Platform.Find(platform.Id) != null ? platform.Id : "custom-" + Uri.EscapeDataString(platform.Id.ToUpperInvariant());
             AddColumn(grid, "Tytuł", 460);
             if (isWishlist)
             {
@@ -176,7 +186,8 @@ namespace GameVault
             };
 
             page.Controls.Add(grid);
-            tabs.TabPages.Add(page);
+            if (platform == null)
+                tabs.TabPages.Add(page);
             return page;
         }
 
@@ -254,7 +265,7 @@ namespace GameVault
             remove.Visible = !showStatistics;
             search.Parent.Visible = !showStatistics;
             if (showStatistics)
-                statistics.RefreshStatistics(games);
+                statistics.RefreshStatistics(games, platformTabs.Keys);
             add.Enabled = grid != null;
             if (grid == null)
             {
@@ -304,11 +315,11 @@ namespace GameVault
                     foreach (var game in games)
                     {
                         var key = TitleMatching.Key(game.Title);
-                        if (!(platform == null || game.Platform == platform) || !key.Contains(query))
+                        if (!(platform == null || game.Platform.Equals(platform)) || !key.Contains(query))
                             continue;
                         if (completionFilter.SelectedIndex != 0 && game.Completed != (completionFilter.SelectedIndex == 1))
                             continue;
-                        var otherPlatforms = TitleMatching.PlatformNames(groups[key].Where(other => other.Platform != game.Platform));
+                        var otherPlatforms = TitleMatching.PlatformNames(groups[key].Where(other => !other.Platform.Equals(game.Platform)));
                         if (copiesFilter.Checked && otherPlatforms.Length == 0)
                             continue;
                         var index = grid.Rows.Add(game.Title, game.Platform.Name, game.Hours, game.Completed ? "Tak" : "Nie", otherPlatforms);
@@ -353,7 +364,7 @@ namespace GameVault
                 .Select(group => new
                 {
                     Group = group,
-                    Copies = group.Where(game => (platform == null || platform == game.Platform)
+                    Copies = group.Where(game => (platform == null || game.Platform.Equals(platform))
                         && (completionFilter.SelectedIndex == 0 || game.Completed == (completionFilter.SelectedIndex == 1)))
                         .OrderBy(game => game.Platform.Name).ToList()
                 })
@@ -421,7 +432,7 @@ namespace GameVault
             if (IsWishlist)
             {
                 var old = editing ? SelectedEntry as WishlistEntry : null;
-                using (var dialog = new EntryDialog(old))
+                using (var dialog = new EntryDialog(old, platformTabs.Keys))
                 {
                     if (dialog.ShowDialog(this) != DialogResult.OK)
                         return;
@@ -436,7 +447,7 @@ namespace GameVault
             }
 
             var previous = editing ? SelectedEntry as GameEntry : null;
-            using (var dialog = new EntryDialog(previous, ActivePlatform))
+            using (var dialog = new EntryDialog(previous, ActivePlatform, platformTabs.Keys))
             {
                 while (dialog.ShowDialog(this) == DialogResult.OK)
                 {
@@ -461,11 +472,11 @@ namespace GameVault
         private bool CanSave(GameEntry game, GameEntry previous)
         {
             var key = TitleMatching.Key(game.Title);
-            if (previous != null && previous.Platform == game.Platform && TitleMatching.Key(previous.Title) == key)
+            if (previous != null && previous.Platform.Equals(game.Platform) && TitleMatching.Key(previous.Title) == key)
                 return true;
 
             var matches = TitleMatching.Find(game.Title, games.Where(other => other != previous));
-            var duplicate = matches.Owned.FirstOrDefault(other => other.Platform == game.Platform);
+            var duplicate = matches.Owned.FirstOrDefault(other => other.Platform.Equals(game.Platform));
             if (duplicate != null)
             {
                 MessageBox.Show(this, $"W zakładce {game.Platform.Name} istnieje już „{duplicate.Title}”.\n" +
@@ -509,6 +520,62 @@ namespace GameVault
                 SaveWishlist(wishlist.Where(entry => entry != wish).ToList());
         }
 
+        private void ShowOptions()
+        {
+            using (var dialog = new OptionsDialog(platformTabs))
+            {
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                    SavePlatformTabs(dialog.PlatformTabs);
+            }
+        }
+
+        private bool SavePlatformTabs(Dictionary<Platform, bool> changed)
+        {
+            if (!TrySave(() => storage.SavePlatformTabs(changed)))
+                return false;
+            platformTabs = changed;
+            RefreshPlatformTabs();
+            RefreshView();
+            return true;
+        }
+
+        private void RefreshPlatformTabs()
+        {
+            if (ActivePlatform != null && !platformTabs[ActivePlatform])
+                tabs.SelectedTab = all;
+
+            foreach (var pair in platformTabs)
+            {
+                bool created = !platformPages.TryGetValue(pair.Key, out var page);
+                if (created)
+                {
+                    if (!pair.Value)
+                        continue;
+                    page = AddPage(pair.Key.Name, pair.Key, false);
+                    platformPages.Add(pair.Key, page);
+                }
+
+                bool attached = tabs.TabPages.Contains(page);
+                if (pair.Value && !attached)
+                {
+                    tabs.TabPages.Insert(tabs.TabPages.IndexOf(wishlistPage), page);
+                    if (created && IsHandleCreated)
+                        ColumnWidthSettings.Restore(page);
+                }
+                else if (!pair.Value && attached)
+                {
+                    tabs.TabPages.Remove(page);
+                }
+            }
+
+            var selected = platformFilter.SelectedItem as Platform;
+            while (platformFilter.Items.Count > 1)
+                platformFilter.Items.RemoveAt(platformFilter.Items.Count - 1);
+            foreach (var platform in platformTabs.Keys)
+                platformFilter.Items.Add(platform);
+            platformFilter.SelectedIndex = selected == null ? 0 : Math.Max(0, platformFilter.Items.IndexOf(selected));
+        }
+
         private void ImportGames()
         {
             using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki (*.*)|*.*", Title = "Importuj CSV" })
@@ -516,15 +583,22 @@ namespace GameVault
                 if (file.ShowDialog(this) != DialogResult.OK)
                     return;
                 using (var preview = new ImportDialog(
-                    fallback => CsvLibrary.PreviewImport(file.FileName, fallback, games), ActivePlatform))
+                    fallback => CsvLibrary.PreviewImport(file.FileName, fallback, games), ActivePlatform, platformTabs))
                 {
-                    if (preview.ShowDialog(this) != DialogResult.OK ||
-                        !SaveGames(games.Concat(preview.Entries).ToList()))
+                    if (preview.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    if (preview.Entries.Count > 0 && !SaveGames(games.Concat(preview.Entries).ToList()))
                         return;
 
-                    var platforms = preview.Entries.Select(game => game.Platform).Distinct().ToList();
-                    tabs.SelectedTab = platforms.Count == 1
-                        ? tabs.TabPages.Cast<TabPage>().First(page => ReferenceEquals(page.Tag, platforms[0]))
+                    var changed = new Dictionary<Platform, bool>(platformTabs);
+                    foreach (var platform in preview.TargetPlatforms)
+                        changed[platform] = true;
+                    if (preview.TargetPlatforms.Any(platform => !platformTabs.TryGetValue(platform, out bool visible) || !visible)
+                        && !SavePlatformTabs(changed))
+                        return;
+
+                    tabs.SelectedTab = preview.TargetPlatforms.Count == 1
+                        ? platformPages[preview.TargetPlatforms[0]]
                         : all;
                 }
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Windows.Forms;
@@ -18,8 +19,9 @@ namespace GameVault
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameVault");
 
             CsvLibrary storage;
-            System.Collections.Generic.List<GameEntry> games;
-            System.Collections.Generic.List<WishlistEntry> wishlist;
+            List<GameEntry> games;
+            List<WishlistEntry> wishlist;
+            Dictionary<Platform, bool> platforms;
             try
             {
                 storage = new CsvLibrary(directory);
@@ -27,6 +29,7 @@ namespace GameVault
                 {
                     games = storage.LoadGames();
                     wishlist = storage.LoadWishlist();
+                    platforms = storage.LoadPlatformTabs();
                 }
                 catch
                 {
@@ -42,7 +45,7 @@ namespace GameVault
             }
 
             using (storage)
-            using (var window = new MainForm(storage, games, wishlist))
+            using (var window = new MainForm(storage, games, wishlist, platforms))
                 Application.Run(window);
         }
 

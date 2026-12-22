@@ -9,13 +9,14 @@ namespace GameVault.Core
 {
     public sealed class ImportRow
     {
-        internal ImportRow(long line, string title, Platform platform, GameEntry entry, string message)
+        internal ImportRow(long line, string title, Platform platform, GameEntry entry, string message, bool duplicate = false)
         {
             Line = line;
             Title = title;
             Platform = platform;
             Entry = entry;
             Message = message;
+            IsDuplicate = duplicate;
         }
 
         public long Line { get; }
@@ -23,11 +24,13 @@ namespace GameVault.Core
         public Platform Platform { get; }
         public GameEntry Entry { get; }
         public string Message { get; }
+        public bool IsDuplicate { get; }
     }
 
     public sealed class CsvLibrary : IDisposable
     {
         private const string LibraryHeader = "title;platform;hours;completed";
+        private const string PlatformsHeader = "platform;visible";
         private const string WishlistHeader = "title;target_platform";
         private static readonly Encoding Utf8 = new UTF8Encoding(true, true);
         private const NumberStyles HoursStyle = NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign;
@@ -38,6 +41,7 @@ namespace GameVault.Core
             Directory.CreateDirectory(directory);
             LibraryPath = Path.Combine(directory, "library.csv");
             WishlistPath = Path.Combine(directory, "wishlist.csv");
+            PlatformsPath = Path.Combine(directory, "platforms.csv");
 
             // Hold the lock throughout the read–edit–write session.
             try
@@ -53,6 +57,38 @@ namespace GameVault.Core
 
         public string LibraryPath { get; }
         public string WishlistPath { get; }
+        private string PlatformsPath { get; }
+
+        public Dictionary<Platform, bool> LoadPlatformTabs()
+        {
+            var platforms = Platform.All.ToDictionary(platform => platform, _ => true);
+            if (!File.Exists(PlatformsPath))
+                return platforms;
+
+            using (var csv = new CsvReader(PlatformsPath, Utf8))
+            {
+                var columns = ReadHeader(csv, PlatformsPath, "platform", "visible");
+                while (csv.TryRead(out var fields, out long line, out string error))
+                {
+                    if (error != null || fields.Length != columns.Count)
+                        throw InvalidRow(PlatformsPath, line, error ?? "Niepoprawna liczba kolumn.");
+                    var platform = Platform.Resolve(fields[columns["platform"]]);
+                    if (platform == null || !bool.TryParse(fields[columns["visible"]], out bool visible))
+                        throw InvalidRow(PlatformsPath, line, "Niepoprawne ustawienia platformy.");
+                    platforms[platform] = visible;
+                }
+            }
+
+            return platforms;
+        }
+
+        public void SavePlatformTabs(IReadOnlyDictionary<Platform, bool> platforms)
+        {
+            Write(PlatformsPath, PlatformsHeader, platforms.Select(pair => new[]
+            {
+                pair.Key.Id, pair.Value ? "true" : "false"
+            }));
+        }
 
         public List<GameEntry> LoadGames()
         {
@@ -82,7 +118,7 @@ namespace GameVault.Core
                         throw InvalidRow(WishlistPath, line, "Niepoprawna liczba kolumn.");
                     var title = fields[columns["title"]];
                     var id = fields[columns["target_platform"]];
-                    var platform = Platform.Find(id);
+                    var platform = Platform.Resolve(id);
                     if (string.IsNullOrWhiteSpace(title))
                         throw InvalidRow(WishlistPath, line, "Brak tytułu.");
                     if (!string.IsNullOrWhiteSpace(id) && platform == null)
@@ -101,7 +137,7 @@ namespace GameVault.Core
         public void ExportGames(string path, IEnumerable<GameEntry> entries)
         {
             var destination = Path.GetFullPath(path);
-            if (new[] { LibraryPath, WishlistPath, sessionLock.Name }.Any(source =>
+            if (new[] { LibraryPath, WishlistPath, PlatformsPath, sessionLock.Name }.Any(source =>
                 string.Equals(destination, Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase)))
                 throw new IOException("Wybierz inny plik. GameVault używa tego pliku do przechowywania danych.");
 
@@ -153,7 +189,7 @@ namespace GameVault.Core
 
                     var title = fields[columns["title"]];
                     var id = GetField(fields, columns, "platform");
-                    var platform = string.IsNullOrWhiteSpace(id) ? fallbackPlatform : Platform.Find(id);
+                    var platform = string.IsNullOrWhiteSpace(id) ? fallbackPlatform : Platform.Resolve(id);
                     var hours = GetField(fields, columns, "hours");
                     var completed = GetField(fields, columns, "completed");
                     var played = 0m;
@@ -170,6 +206,7 @@ namespace GameVault.Core
                         error = "Status ukończenia musi mieć wartość true albo false.";
 
                     GameEntry entry = null;
+                    bool duplicate = false;
                     if (error == null)
                     {
                         var key = TitleMatching.Key(title);
@@ -179,7 +216,8 @@ namespace GameVault.Core
                             titles.Add(key, matches);
                         }
 
-                        if (matches.Any(match => match.Platform == platform))
+                        duplicate = matches.Any(match => match.Platform.Equals(platform));
+                        if (duplicate)
                             error = "Pominięto duplikat na tej platformie.";
                         else
                         {
@@ -189,7 +227,7 @@ namespace GameVault.Core
                         }
                     }
 
-                    rows.Add(new ImportRow(line, title, platform, entry, error));
+                    rows.Add(new ImportRow(line, title, platform, entry, error, duplicate));
                 }
             }
             return rows;

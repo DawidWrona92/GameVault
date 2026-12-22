@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace GameVault.Core
 {
-    public sealed class Platform
+    public sealed class Platform : IEquatable<Platform>
     {
         public static IReadOnlyList<Platform> All { get; } = Array.AsReadOnly(new[]
         {
@@ -32,6 +32,19 @@ namespace GameVault.Core
                 string.Equals(platform.Id, id?.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
+        public static Platform Resolve(string value)
+        {
+            var name = value?.Trim().Normalize();
+            if (string.IsNullOrEmpty(name) || name.Length > 80 || name.Any(char.IsControl) || !name.Any(char.IsLetterOrDigit))
+                return null;
+
+            return Find(name) ?? All.FirstOrDefault(platform =>
+                string.Equals(platform.Name, name, StringComparison.OrdinalIgnoreCase)) ?? new Platform(name, name);
+        }
+
+        public bool Equals(Platform other) => other != null && StringComparer.OrdinalIgnoreCase.Equals(Id, other.Id);
+        public override bool Equals(object obj) => Equals(obj as Platform);
+        public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Id);
         public override string ToString() => Name;
     }
 

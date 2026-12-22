@@ -155,7 +155,7 @@ namespace GameVault.Tests
         {
             var steam = Platform.Find("steam");
             var gog = Platform.Find("gog");
-            var source = WriteInput("title;platform\nGOG game;gog\nNo platform;\nUnknown;other\n");
+            var source = WriteInput("title;platform\nGOG game;gog\nNo platform;\nInvalid;---\n");
             var rows = CsvLibrary.PreviewImport(source, steam, Array.Empty<GameEntry>());
             Assert.AreEqual(gog, rows[0].Entry.Platform);
             Assert.AreEqual(steam, rows[1].Entry.Platform);
@@ -192,10 +192,57 @@ namespace GameVault.Tests
         }
 
         [TestMethod]
+        public void NewPlatformImportsAndRoundTripsWithoutBeingConfiguredFirst()
+        {
+            var source = WriteInput("title;platform;hours;completed\nGame;Nintendo Wii U;5;true\nGAME;nintendo wii u;0;false\n");
+            var rows = CsvLibrary.PreviewImport(source, null, Array.Empty<GameEntry>());
+            var platform = Platform.Resolve("Nintendo Wii U");
+            Assert.AreEqual(platform, rows[0].Entry.Platform);
+            Assert.IsTrue(rows[1].IsDuplicate);
+
+            using (var storage = new CsvLibrary(directory))
+            {
+                storage.SaveGames(new[] { rows[0].Entry });
+                storage.SaveWishlist(new[] { new WishlistEntry("Another", platform) });
+                Assert.AreEqual(platform, storage.LoadWishlist().Single().TargetPlatform);
+                var game = storage.LoadGames().Single();
+                Assert.AreEqual(platform, game.Platform);
+                Assert.AreEqual(5m, game.Hours);
+                Assert.IsTrue(game.Completed);
+                Assert.AreEqual(1, new LibraryStatistics(new[] { game }).CopiesByPlatform[platform].Count());
+                Assert.IsTrue(CsvLibrary.PreviewImport(source, null, new[] { game }).All(row => row.IsDuplicate));
+            }
+        }
+
+        [TestMethod]
+        public void PlatformTabsKeepEmptyCustomPlatformsAndHiddenGamesAcrossSessions()
+        {
+            var amiga = Platform.Resolve("Amiga");
+            var steam = Platform.Find("steam");
+            Assert.AreEqual(Platform.Find("epic"), Platform.Resolve("Epic Games"));
+
+            using (var storage = new CsvLibrary(directory))
+            {
+                var layout = storage.LoadPlatformTabs();
+                layout.Add(amiga, true);
+                layout[steam] = false;
+                storage.SavePlatformTabs(layout);
+                storage.SaveGames(new[] { new GameEntry("Hades", steam, 42.5m) });
+            }
+            using (var storage = new CsvLibrary(directory))
+            {
+                var layout = storage.LoadPlatformTabs();
+                Assert.IsTrue(layout[Platform.Resolve("amiga")]);
+                Assert.IsFalse(layout[steam]);
+                Assert.AreEqual(42.5m, storage.LoadGames().Single().Hours);
+            }
+        }
+
+        [TestMethod]
         public void ImportReportsPhysicalLinesAndKeepsValidRows()
         {
             var source = WriteInput("title;platform;hours;completed\r\n\r\n" +
-                "Hades;xbox;-1;false\r\nHades;arcade;1;false\n" +
+                "Hades;xbox;-1;false\r\nHades;---;1;false\n" +
                 "\"Bully\nScholarship Edition\";pc;1.25;false\n" +
                 "\"Bad\"x;steam;1;false\nHades;steam;2;true");
             var preview = CsvLibrary.PreviewImport(source, null, Array.Empty<GameEntry>());
