@@ -116,10 +116,11 @@ namespace GameVault
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            foreach (var control in new Control[] { header, actions, filters, tabs, footer })
+            var sections = new Control[] { header, actions, filters, tabs, footer };
+            for (int row = 0; row < sections.Length; row++)
             {
-                control.Margin = Padding.Empty;
-                layout.Controls.Add(control);
+                sections[row].Margin = Padding.Empty;
+                layout.Controls.Add(sections[row], 0, row);
             }
             Controls.Add(layout);
 

@@ -14,6 +14,43 @@ namespace GameVault.Tests
         [STATestMethod]
         public void StartupShowsAllDefaultPlatformTabsWithoutSavedPreferences()
         {
+            WithWindow((window, tabs) =>
+            {
+                var expected = new[] { "Wszystkie gry" }
+                    .Concat(Platform.All.Select(platform => platform.Name))
+                    .Concat(new[] { "Wishlist", "Statystyki" }).ToArray();
+
+                CollectionAssert.AreEqual(expected, tabs.TabPages.Cast<TabPage>().Select(page => page.Text).ToArray());
+                Assert.AreNotEqual(IntPtr.Zero, tabs.Handle);
+                for (int index = 0; index < expected.Length; index++)
+                    Assert.IsTrue(tabs.GetTabRect(index).Width > 0, expected[index]);
+            });
+        }
+
+        [STATestMethod]
+        public void StatisticsKeepsTabAreaVisibleWhenFiltersAreHidden()
+        {
+            WithWindow((window, tabs) =>
+            {
+                window.Show();
+                int libraryHeight = tabs.Height;
+                var statistics = tabs.TabPages.Cast<TabPage>().Single(page => page.Text == "Statystyki");
+
+                tabs.SelectedTab = statistics;
+                var layout = (TableLayoutPanel)tabs.Parent;
+                Assert.AreEqual(3, layout.GetPositionFromControl(tabs).Row);
+                Assert.IsTrue(tabs.Height >= libraryHeight);
+                Assert.IsTrue(statistics.Visible);
+                Assert.IsTrue(statistics.Controls.OfType<StatisticsView>().Single().Height > 100);
+
+                tabs.SelectedIndex = 0;
+                Assert.AreEqual(libraryHeight, tabs.Height);
+                Assert.IsTrue(tabs.TabPages[0].Visible);
+            });
+        }
+
+        private static void WithWindow(Action<MainForm, TabControl> test)
+        {
             var directory = Path.Combine(Path.GetTempPath(), "GameVaultTabs-" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -21,15 +58,7 @@ namespace GameVault.Tests
                 using (var window = new MainForm(storage, storage.LoadGames(), storage.LoadWishlist(), storage.LoadPlatformTabs()))
                 {
                     var layout = window.Controls.OfType<TableLayoutPanel>().Single();
-                    var tabs = layout.Controls.OfType<TabControl>().Single();
-                    var expected = new[] { "Wszystkie gry" }
-                        .Concat(Platform.All.Select(platform => platform.Name))
-                        .Concat(new[] { "Wishlist", "Statystyki" }).ToArray();
-
-                    CollectionAssert.AreEqual(expected, tabs.TabPages.Cast<TabPage>().Select(page => page.Text).ToArray());
-                    Assert.AreNotEqual(IntPtr.Zero, tabs.Handle);
-                    for (int index = 0; index < expected.Length; index++)
-                        Assert.IsTrue(tabs.GetTabRect(index).Width > 0, expected[index]);
+                    test(window, layout.Controls.OfType<TabControl>().Single());
                 }
             }
             finally
