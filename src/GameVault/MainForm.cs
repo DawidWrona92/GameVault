@@ -310,8 +310,6 @@ namespace GameVault
                             var matches = TitleMatching.Find(title, games);
                             if (matches.Owned.Length > 0)
                                 ownership.Add(prefix + "Masz już: " + TitleMatching.PlatformNames(matches.Owned));
-                            else if (wish.BundleGames.Count > 0)
-                                ownership.Add(prefix + "Brak w bibliotece");
                             if (matches.Possible.Length > 0)
                                 ownership.Add(prefix + "Możliwe dopasowanie: " + Describe(matches.Possible));
 
@@ -339,7 +337,7 @@ namespace GameVault
                             : wish.Title;
                         var index = grid.Rows.Add(titleText, wish.TargetPlatform?.Name ?? "Nieokreślona",
                             string.Join(Environment.NewLine, repeats),
-                            ownership.Count == 0 ? "Brak w bibliotece" : string.Join(Environment.NewLine, ownership));
+                            string.Join(Environment.NewLine, ownership));
                         grid.Rows[index].Tag = wish;
                     }
                 }
