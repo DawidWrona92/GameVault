@@ -180,7 +180,7 @@ namespace GameVault
 
         internal static DataGridView CreateGrid()
         {
-            var grid = new DataGridView
+            var grid = new FittedGrid
             {
                 Dock = DockStyle.Fill,
                 ReadOnly = true,

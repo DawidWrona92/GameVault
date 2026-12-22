@@ -36,10 +36,14 @@ namespace GameVault
                     widths[parts[0]] = width;
             }
 
-            foreach (var column in Columns(root))
+            foreach (var grid in Grids(root))
             {
-                if (widths.TryGetValue(Key(column), out int width) && width >= column.MinimumWidth && width <= 65536)
-                    column.Width = width;
+                foreach (DataGridViewColumn column in grid.Columns)
+                {
+                    if (widths.TryGetValue(Key(column), out int width) && width >= column.MinimumWidth && width <= 65536)
+                        grid.SetPreferredWidth(column, width);
+                }
+                grid.FitColumns();
             }
         }
 
@@ -47,8 +51,8 @@ namespace GameVault
         {
             try
             {
-                var saved = string.Join("\n", Columns(root)
-                    .Select(column => Key(column) + "=" + column.Width.ToString(CultureInfo.InvariantCulture)));
+                var saved = string.Join("\n", Grids(root).SelectMany(grid => grid.Columns.Cast<DataGridViewColumn>()
+                    .Select(column => Key(column) + "=" + grid.PreferredWidth(column).ToString(CultureInfo.InvariantCulture))));
                 var settings = new ColumnWidthSettings();
                 if (settings.Widths == saved)
                     return;
@@ -63,14 +67,12 @@ namespace GameVault
 
         private static string Key(DataGridViewColumn column) => column.DataGridView.Name + "/" + column.Name;
 
-        private static IEnumerable<DataGridViewColumn> Columns(Control control)
+        private static IEnumerable<FittedGrid> Grids(Control control)
         {
-            if (control is DataGridView grid)
-                return string.IsNullOrEmpty(grid.Name)
-                    ? Enumerable.Empty<DataGridViewColumn>()
-                    : grid.Columns.Cast<DataGridViewColumn>();
+            if (control is FittedGrid grid && !string.IsNullOrEmpty(grid.Name))
+                return new[] { grid };
 
-            return control.Controls.Cast<Control>().SelectMany(Columns);
+            return control.Controls.Cast<Control>().SelectMany(Grids);
         }
     }
 }
