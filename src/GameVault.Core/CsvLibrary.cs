@@ -49,7 +49,7 @@ namespace GameVault.Core
     {
         private const string LibraryHeader = "title;platform;hours;completed";
         private const string PlatformsHeader = "platform;visible";
-        private const string WishlistHeader = "title;target_platform";
+        private const string WishlistHeader = "title;target_platform;games";
         private static readonly Encoding Utf8 = new UTF8Encoding(true, true);
         private const NumberStyles HoursStyle = NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign;
         private readonly FileStream sessionLock;
@@ -170,7 +170,8 @@ namespace GameVault.Core
 
                     if (loading && error != null)
                         throw InvalidRow(path, line, error);
-                    var entry = error == null ? new WishlistEntry(title, platform) : null;
+                    var games = GetField(fields, columns, "games").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    var entry = error == null ? new WishlistEntry(title, platform, games) : null;
                     rows.Add(new WishlistImportRow(line, title, platform, entry, error ?? "Do dodania"));
                 }
             }
@@ -206,7 +207,7 @@ namespace GameVault.Core
         {
             Write(WishlistPath, WishlistHeader, entries.Select(entry => new[]
             {
-                entry.Title, entry.TargetPlatform?.Id ?? ""
+                entry.Title, entry.TargetPlatform?.Id ?? "", string.Join("\n", entry.BundleGames)
             }));
         }
 

@@ -68,13 +68,20 @@ namespace GameVault.Core
 
     public sealed class WishlistEntry
     {
-        public WishlistEntry(string title, Platform targetPlatform = null)
+        public WishlistEntry(string title, Platform targetPlatform = null, IEnumerable<string> bundleGames = null)
         {
             Title = TitleMatching.RequireTitle(title);
             TargetPlatform = targetPlatform;
+            BundleGames = Array.AsReadOnly((bundleGames ?? Enumerable.Empty<string>())
+                .Where(game => !string.IsNullOrWhiteSpace(game))
+                .Select(game => game.Trim())
+                .GroupBy(TitleMatching.Key)
+                .Select(group => group.First()).ToArray());
         }
 
         public string Title { get; }
         public Platform TargetPlatform { get; }
+        public IReadOnlyList<string> BundleGames { get; }
+        public IEnumerable<string> GameTitles => BundleGames.Count > 0 ? BundleGames : new[] { Title };
     }
 }

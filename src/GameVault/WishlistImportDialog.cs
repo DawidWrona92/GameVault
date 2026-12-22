@@ -63,7 +63,12 @@ namespace GameVault
                 {
                     var rows = CsvLibrary.PreviewWishlistImport(path, platform.SelectedItem as Platform, existing);
                     foreach (var row in rows)
-                        grid.Rows.Add(row.Line, row.Title, row.Platform?.Name, row.Message);
+                    {
+                        var title = row.Entry?.BundleGames.Count > 0
+                            ? row.Title + Environment.NewLine + string.Join(" • ", row.Entry.BundleGames)
+                            : row.Title;
+                        grid.Rows.Add(row.Line, title, row.Platform?.Name, row.Message);
+                    }
                     Entries = rows.Where(row => row.Entry != null).Select(row => row.Entry).ToArray();
                     add.Enabled = Entries.Count > 0;
                     summary.Text = $"Do dodania: {Entries.Count}   •   Pominięte: {rows.Count - Entries.Count}";

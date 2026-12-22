@@ -298,22 +298,51 @@ namespace GameVault
                 grid.Rows.Clear();
                 if (IsWishlist)
                 {
-                    var wishesByTitle = wishlist.ToLookup(wish => TitleMatching.Key(wish.Title));
-                    foreach (var wish in wishlist.Where(entry => TitleMatching.Key(entry.Title).Contains(query)))
+                    var wishesByTitle = wishlist.SelectMany(wish => wish.GameTitles
+                            .Select(TitleMatching.Key).Distinct().Select(key => (Key: key, Wish: wish)))
+                        .ToLookup(item => item.Key, item => item.Wish);
+                    var listingsByTitle = wishlist.ToLookup(wish => TitleMatching.Key(wish.Title));
+                    foreach (var wish in wishlist.Where(entry => TitleMatching.Key(entry.Title).Contains(query)
+                        || entry.GameTitles.Any(title => TitleMatching.Key(title).Contains(query))))
                     {
-                        var matches = TitleMatching.Find(wish.Title, games);
-                        var messages = new List<string>();
-                        if (matches.Owned.Length > 0)
-                            messages.Add("Masz już: " + TitleMatching.PlatformNames(matches.Owned));
-                        if (matches.Possible.Length > 0)
-                            messages.Add("Możliwe dopasowanie: " + Describe(matches.Possible));
-                        string result = messages.Count == 0 ? "Brak w bibliotece" : string.Join(Environment.NewLine, messages);
-                        var otherSources = wishesByTitle[TitleMatching.Key(wish.Title)].Where(other => other != wish)
-                            .Select(other => other.TargetPlatform).Distinct()
-                            .Select(source => source?.Name ?? "Nieokreślona").OrderBy(source => source);
-                        var sources = string.Join(", ", otherSources);
-                        var index = grid.Rows.Add(wish.Title, wish.TargetPlatform?.Name ?? "Nieokreślona",
-                            sources.Length == 0 ? "" : "Jest też na: " + sources, result);
+                        var ownership = new List<string>();
+                        var repeats = new List<string>();
+                        foreach (var title in wish.GameTitles)
+                        {
+                            var prefix = wish.BundleGames.Count > 0 ? title + " — " : "";
+                            var matches = TitleMatching.Find(title, games);
+                            if (matches.Owned.Length > 0)
+                                ownership.Add(prefix + "Masz już: " + TitleMatching.PlatformNames(matches.Owned));
+                            else if (wish.BundleGames.Count > 0)
+                                ownership.Add(prefix + "Brak w bibliotece");
+                            if (matches.Possible.Length > 0)
+                                ownership.Add(prefix + "Możliwe dopasowanie: " + Describe(matches.Possible));
+
+                            var others = wishesByTitle[TitleMatching.Key(title)];
+                            var sources = string.Join(", ", others.Where(other => other != wish)
+                                .Select(other => other.TargetPlatform).Distinct()
+                                .Select(source => source?.Name ?? "Nieokreślona").OrderBy(source => source));
+                            if (sources.Length > 0)
+                                repeats.Add(prefix + "Jest też na: " + sources);
+                        }
+
+                        if (wish.BundleGames.Count > 0)
+                        {
+                            var sameListing = listingsByTitle[TitleMatching.Key(wish.Title)]
+                                .Where(other => other != wish)
+                                .Select(other => other.TargetPlatform).Distinct()
+                                .Select(source => source?.Name ?? "Nieokreślona").OrderBy(source => source);
+                            var listingSources = string.Join(", ", sameListing);
+                            if (listingSources.Length > 0)
+                                repeats.Add("Nazwa zestawu powtarza się na: " + listingSources);
+                        }
+
+                        var titleText = wish.BundleGames.Count > 0
+                            ? wish.Title + Environment.NewLine + string.Join(" • ", wish.BundleGames)
+                            : wish.Title;
+                        var index = grid.Rows.Add(titleText, wish.TargetPlatform?.Name ?? "Nieokreślona",
+                            string.Join(Environment.NewLine, repeats),
+                            ownership.Count == 0 ? "Brak w bibliotece" : string.Join(Environment.NewLine, ownership));
                         grid.Rows[index].Tag = wish;
                     }
                 }

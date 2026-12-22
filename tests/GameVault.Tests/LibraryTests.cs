@@ -76,6 +76,30 @@ namespace GameVault.Tests
         }
 
         [TestMethod]
+        public void WishlistBundleKeepsItsAliasAndIndividualGamesAcrossImportAndRestart()
+        {
+            var source = WriteInput("title;platform;games\nPortal Bundle;steam;\"Portal\r\nPortal 2\r\n portal \"\nPortal 2;gog;\n");
+            var entries = CsvLibrary.PreviewWishlistImport(source, null, Array.Empty<WishlistEntry>())
+                .Select(row => row.Entry).ToArray();
+            Assert.AreEqual(2, entries.Length);
+            Assert.AreEqual("Portal Bundle", entries[0].Title);
+            CollectionAssert.AreEqual(new[] { "Portal", "Portal 2" }, entries[0].GameTitles.ToArray());
+            CollectionAssert.AreEqual(new[] { "Portal 2" }, entries[1].GameTitles.ToArray());
+
+            using (var storage = new CsvLibrary(directory))
+                storage.SaveWishlist(entries);
+
+            using (var storage = new CsvLibrary(directory))
+            {
+                var bundle = storage.LoadWishlist().First();
+                CollectionAssert.AreEqual(new[] { "Portal", "Portal 2" }, bundle.BundleGames.ToArray());
+                var library = new[] { new GameEntry("Portal", Platform.Find("gog")) };
+                Assert.AreEqual(1, TitleMatching.Find(bundle.BundleGames[0], library).Owned.Length);
+                Assert.AreEqual(0, TitleMatching.Find(bundle.BundleGames[1], library).Owned.Length);
+            }
+        }
+
+        [TestMethod]
         public void WishlistFindsAllOwnedPlatformsAndRechecksAfterDeletion()
         {
             var steam = new GameEntry("Control", Platform.Find("steam"));
