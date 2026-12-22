@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Configuration;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
@@ -17,7 +18,9 @@ namespace GameVault
         private List<WishlistEntry> wishlist;
         private Dictionary<Platform, bool> platformTabs;
         private readonly Dictionary<Platform, TabPage> platformPages = new Dictionary<Platform, TabPage>();
-        private readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly TabControl tabs = new TabControl { Dock = DockStyle.Fill, DrawMode = TabDrawMode.OwnerDrawFixed };
+        private readonly Label header;
+        private AppearancePalette palette = AppearanceSettings.LoadPalette();
         private readonly TextBox search = new TextBox { Width = 200, AccessibleName = "Szukaj po tytule" };
         private readonly ComboBox platformFilter = Filter("Wszystkie platformy");
         private readonly ComboBox completionFilter = Filter("Dowolny postęp", "Ukończone", "Nieukończone");
@@ -58,7 +61,7 @@ namespace GameVault
             MinimumSize = new Size(880, 450);
             BackColor = Color.FromArgb(245, 247, 251);
 
-            var header = new Label
+            header = new Label
             {
                 Text = "GameVault",
                 Font = new Font("Segoe UI", 19, FontStyle.Bold),
@@ -102,6 +105,8 @@ namespace GameVault
                 }
             };
             tabs.Multiline = true;
+            tabs.Padding = new Point(12, 7);
+            tabs.DrawItem += DrawTab;
             RefreshPlatformTabs();
             wishlistPage = AddPage("Wishlist", null, true);
             statisticsPage = new TabPage("Statystyki");
@@ -124,8 +129,13 @@ namespace GameVault
                 layout.Controls.Add(sections[row], 0, row);
             }
             Controls.Add(layout);
+            ApplyAppearance();
 
-            tabs.SelectedIndexChanged += (_, __) => RefreshView();
+            tabs.SelectedIndexChanged += (_, __) =>
+            {
+                tabs.Invalidate();
+                RefreshView();
+            };
             search.TextChanged += (_, __) => RefreshView();
             platformFilter.SelectedIndexChanged += (_, __) => RefreshView();
             completionFilter.SelectedIndexChanged += (_, __) => RefreshView();
@@ -189,6 +199,7 @@ namespace GameVault
             };
 
             page.Controls.Add(grid);
+            ApplyColors(page);
             if (platform == null)
                 tabs.TabPages.Add(page);
             return page;
@@ -437,7 +448,8 @@ namespace GameVault
                         TitleMatching.PlatformNames(item.Group), null, null);
                     var row = grid.Rows[index];
                     row.Tag = item.Group.Key;
-                    row.DefaultCellStyle.BackColor = Color.FromArgb(230, 238, 250);
+                    if (!SystemInformation.HighContrast)
+                        row.DefaultCellStyle.BackColor = AppearancePalette.Mix(Color.White, palette.Get(AppearancePalette.Accent), 13);
                     row.Cells[0].ToolTipText = "Kliknij lub naciśnij Enter, aby rozwinąć lub zwinąć kopie.";
                     if (!expanded)
                         continue;
@@ -566,12 +578,96 @@ namespace GameVault
                 SaveWishlist(wishlist.Where(entry => entry != wish).ToList());
         }
 
+        private void ApplyAppearance()
+        {
+            bool highContrast = SystemInformation.HighContrast;
+            BackColor = highContrast ? SystemColors.Control : palette.Get(AppearancePalette.Background);
+            ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(BackColor);
+            header.BackColor = highContrast ? SystemColors.Control : palette.Get(AppearancePalette.Header);
+            header.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(header.BackColor);
+            add.UseVisualStyleBackColor = highContrast;
+            add.BackColor = highContrast ? SystemColors.Control : palette.Get(AppearancePalette.Accent);
+            add.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(add.BackColor);
+            foreach (TabPage page in tabs.TabPages)
+                ApplyColors(page);
+            foreach (var page in platformPages.Values.Where(page => page.Parent == null))
+                ApplyColors(page);
+            tabs.Invalidate();
+        }
+
+        private void ApplyColors(Control control)
+        {
+            bool highContrast = SystemInformation.HighContrast;
+            var accent = palette.Get(AppearancePalette.Accent);
+            if (control is TabPage page)
+            {
+                page.UseVisualStyleBackColor = false;
+                page.BackColor = highContrast ? SystemColors.Control : AppearancePalette.Mix(Color.White, palette.Get(AppearancePalette.Background), 50);
+                page.ForeColor = highContrast ? SystemColors.ControlText : AppearancePalette.TextOn(page.BackColor);
+            }
+            if (control is DataGridView grid)
+            {
+                grid.EnableHeadersVisualStyles = false;
+                grid.BackgroundColor = highContrast ? SystemColors.Window : Color.White;
+                grid.GridColor = highContrast ? SystemColors.ControlDark : AppearancePalette.Mix(Color.White, accent, 15);
+                grid.DefaultCellStyle.BackColor = grid.BackgroundColor;
+                grid.DefaultCellStyle.ForeColor = highContrast ? SystemColors.WindowText : Color.FromArgb(30, 43, 61);
+                grid.DefaultCellStyle.SelectionBackColor = highContrast ? SystemColors.Highlight : accent;
+                grid.DefaultCellStyle.SelectionForeColor = highContrast ? SystemColors.HighlightText : AppearancePalette.TextOn(accent);
+                grid.AlternatingRowsDefaultCellStyle.BackColor = highContrast ? SystemColors.Window : AppearancePalette.Mix(Color.White, accent, 6);
+                grid.ColumnHeadersDefaultCellStyle.BackColor = highContrast ? SystemColors.Control : AppearancePalette.Mix(Color.White, accent, 14);
+                grid.ColumnHeadersDefaultCellStyle.ForeColor = highContrast ? SystemColors.ControlText
+                    : AppearancePalette.TextOn(grid.ColumnHeadersDefaultCellStyle.BackColor);
+            }
+
+            foreach (Control child in control.Controls)
+                ApplyColors(child);
+        }
+
+        private void DrawTab(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= tabs.TabCount)
+                return;
+            var page = tabs.TabPages[e.Index];
+            bool selected = e.Index == tabs.SelectedIndex;
+            bool highContrast = SystemInformation.HighContrast;
+            var color = palette.Get(page.Tag is Platform platform ? AppearancePalette.TabKey(platform) : AppearancePalette.Accent);
+            var background = selected ? color : AppearancePalette.Mix(Color.White, color, 19);
+            if (highContrast)
+                background = selected ? SystemColors.Highlight : SystemColors.Control;
+            var foreground = highContrast ? (selected ? SystemColors.HighlightText : SystemColors.ControlText)
+                : AppearancePalette.TextOn(background);
+            using (var brush = new SolidBrush(background))
+                e.Graphics.FillRectangle(brush, e.Bounds);
+            if (!highContrast)
+            {
+                using (var brush = new SolidBrush(color))
+                    e.Graphics.FillRectangle(brush, e.Bounds.Left, e.Bounds.Bottom - 3, e.Bounds.Width, 3);
+            }
+            TextRenderer.DrawText(e.Graphics, page.Text, tabs.Font, Rectangle.Inflate(e.Bounds, -3, 0), foreground,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+                | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            if (selected && tabs.Focused)
+                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(e.Bounds, -2, -2), foreground, background);
+        }
+
         private void ShowOptions()
         {
-            using (var dialog = new OptionsDialog(platformTabs))
+            using (var dialog = new OptionsDialog(platformTabs, palette))
             {
-                if (dialog.ShowDialog(this) == DialogResult.OK)
-                    SavePlatformTabs(dialog.PlatformTabs);
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+                var changed = dialog.PlatformTabs;
+                if (changed.Count != platformTabs.Count || changed.Any(pair =>
+                    !platformTabs.TryGetValue(pair.Key, out bool visible) || visible != pair.Value))
+                    SavePlatformTabs(changed);
+                if (dialog.Palette.Serialize() != palette.Serialize() &&
+                    TrySave(() => AppearanceSettings.SavePalette(dialog.Palette)))
+                {
+                    palette = dialog.Palette;
+                    ApplyAppearance();
+                    RefreshView();
+                }
             }
         }
 
@@ -780,7 +876,7 @@ namespace GameVault
                 write();
                 return true;
             }
-            catch (Exception ex) when (Program.IsFileError(ex) || ex is System.Text.EncoderFallbackException)
+            catch (Exception ex) when (Program.IsFileError(ex) || ex is System.Text.EncoderFallbackException || ex is ConfigurationErrorsException)
             {
                 MessageBox.Show(this, ex.Message, "Błąd zapisu", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;

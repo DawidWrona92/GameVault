@@ -11,13 +11,16 @@ namespace GameVault
         private readonly CheckedListBox platforms = new CheckedListBox { Dock = DockStyle.Fill, CheckOnClick = true };
         private readonly TextBox name = new TextBox { Width = 225, AccessibleName = "Nazwa platformy" };
 
-        public OptionsDialog(IReadOnlyDictionary<Platform, bool> current)
+        private readonly AppearancePanel appearance;
+
+        public OptionsDialog(IReadOnlyDictionary<Platform, bool> current, AppearancePalette palette)
         {
             Text = "Opcje";
             Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.Font;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
-            ClientSize = new Size(480, 390);
+            ClientSize = new Size(520, 425);
             MinimumSize = new Size(480, 340);
             foreach (var item in current)
                 platforms.Items.Add(item.Key, item.Value);
@@ -34,24 +37,35 @@ namespace GameVault
             create.Controls.AddRange(new Control[] { name, add });
             add.Click += (_, __) => AddPlatform();
 
-            var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
+                Padding = new Padding(8, 4, 8, 6), FlowDirection = FlowDirection.RightToLeft };
             var cancel = new Button { Text = "Anuluj", AutoSize = true, DialogResult = DialogResult.Cancel };
             var save = new Button { Text = "Zapisz", AutoSize = true, DialogResult = DialogResult.OK };
             actions.Controls.AddRange(new Control[] { cancel, save });
             CancelButton = cancel;
 
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(12) };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.Controls.Add(help, 0, 0);
             layout.Controls.Add(platforms, 0, 1);
             layout.Controls.Add(create, 0, 2);
-            layout.Controls.Add(actions, 0, 3);
-            Controls.Add(layout);
+            appearance = new AppearancePanel(palette);
+            appearance.SetPlatforms(platforms.Items.Cast<Platform>());
+            var pages = new TabControl { Dock = DockStyle.Fill };
+            var platformsPage = new TabPage("Platformy");
+            platformsPage.Controls.Add(layout);
+            var appearancePage = new TabPage("Wygląd") { Padding = new Padding(12) };
+            appearancePage.Controls.Add(appearance);
+            pages.TabPages.Add(platformsPage);
+            pages.TabPages.Add(appearancePage);
+            Controls.Add(pages);
+            Controls.Add(actions);
         }
+
+        public AppearancePalette Palette => appearance.Palette;
 
         public Dictionary<Platform, bool> PlatformTabs => platforms.Items.Cast<Platform>()
             .ToDictionary(platform => platform, platform => platforms.CheckedItems.Contains(platform));
@@ -72,6 +86,7 @@ namespace GameVault
             else
                 platforms.SetItemChecked(index, true);
             platforms.SelectedIndex = index;
+            appearance.SetPlatforms(platforms.Items.Cast<Platform>());
             name.Clear();
         }
     }

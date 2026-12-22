@@ -1,5 +1,6 @@
 #if NET48
 using System;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
@@ -47,6 +48,23 @@ namespace GameVault.Tests
                 Assert.AreEqual(libraryHeight, tabs.Height);
                 Assert.IsTrue(tabs.TabPages[0].Visible);
             });
+        }
+
+        [TestMethod]
+        public void AppearancePreservesOverridesForCustomPlatformsAndCanReset()
+        {
+            var key = AppearancePalette.TabKey(Platform.Resolve("Sklep = Łódź"));
+            var palette = new AppearancePalette();
+            palette.Set(AppearancePalette.Accent, Color.White);
+            palette.Set(key, Color.DarkMagenta);
+
+            var restored = AppearancePalette.Parse(palette.Serialize());
+            Assert.AreEqual("8B008B", AppearancePalette.Hex(restored.Get(key)));
+            Assert.AreEqual(Color.White, AppearancePalette.TextOn(restored.Get(key)));
+            Assert.AreEqual(Color.Black, AppearancePalette.TextOn(restored.Get(AppearancePalette.Accent)));
+
+            restored.Reset();
+            Assert.AreEqual(new AppearancePalette().Get(key), restored.Get(key));
         }
 
         private static void WithWindow(Action<MainForm, TabControl> test)

@@ -24,3 +24,7 @@ Prywatna biblioteka gier na Windows. Dane są przechowywane lokalnie i aplikacja
 - Pliki `library.csv` i `wishlist.csv` znajdują się w `%LOCALAPPDATA%\GameVault`. Do ręcznej edycji lub skopiowania danych zamknij aplikację.
 
 Przykładowe pliki do importu są w katalogu [examples](examples). Dostępne identyfikatory platform i logikę duplikatów opisują [wymagania](docs/wymagania.md).
+
+## Wygląd
+
+W **Opcje → Wygląd** możesz zmienić kolor nagłówka, tła, zaznaczenia oraz każdej zakładki platformy. **Przywróć domyślne** resetuje paletę, a **Zapisz** stosuje ją od razu i zachowuje na następne uruchomienie.
