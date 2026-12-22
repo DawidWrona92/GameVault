@@ -24,6 +24,7 @@ namespace GameVault
         private readonly Button edit = ActionButton("Edytuj");
         private readonly Button remove = ActionButton("Usuń");
         private readonly Button import = ActionButton("Importuj CSV…");
+        private readonly Button export = ActionButton("Eksportuj bibliotekę…");
         private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
         private TabPage all;
         private TabPage wishlistPage;
@@ -60,7 +61,7 @@ namespace GameVault
             };
 
             var actions = CreateToolbar(45);
-            actions.Controls.AddRange(new Control[] { add, edit, remove, import });
+            actions.Controls.AddRange(new Control[] { add, edit, remove, import, export });
 
             var filters = CreateToolbar(37);
             var searchLabel = new Label { Text = "Szukaj", AutoSize = true, Margin = new Padding(4, 6, 3, 0) };
@@ -123,6 +124,7 @@ namespace GameVault
             edit.Click += (_, __) => EditEntry(true);
             remove.Click += (_, __) => RemoveEntry();
             import.Click += (_, __) => ImportGames();
+            export.Click += (_, __) => ExportGames();
             Load += (_, __) =>
             {
                 ColumnWidthSettings.Restore(this);
@@ -247,12 +249,13 @@ namespace GameVault
         {
             var grid = ActiveGrid;
             bool showStatistics = tabs.SelectedTab == statisticsPage;
-            add.Parent.Visible = !showStatistics;
+            add.Visible = !showStatistics;
+            edit.Visible = !showStatistics;
+            remove.Visible = !showStatistics;
             search.Parent.Visible = !showStatistics;
             if (showStatistics)
                 statistics.RefreshStatistics(games);
             add.Enabled = grid != null;
-            import.Enabled = grid != null;
             if (grid == null)
             {
                 UpdateSelection();
@@ -268,7 +271,6 @@ namespace GameVault
             platformFilter.Visible = showAll;
             completionFilter.Visible = !IsWishlist;
             copiesFilter.Visible = !IsWishlist;
-            import.Visible = !IsWishlist;
             add.Text = IsWishlist ? "Dodaj do Wishlist" : "Dodaj grę";
 
             var groups = games.ToLookup(game => TitleMatching.Key(game.Title));
@@ -513,21 +515,34 @@ namespace GameVault
             {
                 if (file.ShowDialog(this) != DialogResult.OK)
                     return;
-                IReadOnlyList<ImportRow> rows;
-                try
+                using (var preview = new ImportDialog(
+                    fallback => CsvLibrary.PreviewImport(file.FileName, fallback, games), ActivePlatform))
                 {
-                    rows = CsvLibrary.PreviewImport(file.FileName, ActivePlatform, games);
+                    if (preview.ShowDialog(this) != DialogResult.OK ||
+                        !SaveGames(games.Concat(preview.Entries).ToList()))
+                        return;
+
+                    var platforms = preview.Entries.Select(game => game.Platform).Distinct().ToList();
+                    tabs.SelectedTab = platforms.Count == 1
+                        ? tabs.TabPages.Cast<TabPage>().First(page => ReferenceEquals(page.Tag, platforms[0]))
+                        : all;
                 }
-                catch (Exception ex) when (Program.IsFileError(ex))
-                {
-                    MessageBox.Show(this, ex.Message, "Błąd importu", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return;
-                }
-                using (var preview = new ImportDialog(rows))
-                {
-                    if (preview.ShowDialog(this) == DialogResult.OK)
-                        SaveGames(games.Concat(rows.Where(row => row.Entry != null).Select(row => row.Entry)).ToList());
-                }
+            }
+        }
+
+        private void ExportGames()
+        {
+            using (var file = new SaveFileDialog
+            {
+                Filter = "Pliki CSV (*.csv)|*.csv",
+                Title = "Eksportuj całą bibliotekę",
+                FileName = "GameVault-Biblioteka.csv",
+                DefaultExt = "csv"
+            })
+            {
+                if (file.ShowDialog(this) == DialogResult.OK &&
+                    TrySave(() => storage.ExportGames(file.FileName, games)))
+                    status.Text = $"Wyeksportowano wpisy: {games.Count}";
             }
         }
 

@@ -95,7 +95,22 @@ namespace GameVault.Core
 
         public void SaveGames(IEnumerable<GameEntry> entries)
         {
-            Write(LibraryPath, LibraryHeader, entries.Select(entry => new[]
+            WriteGames(LibraryPath, entries);
+        }
+
+        public void ExportGames(string path, IEnumerable<GameEntry> entries)
+        {
+            var destination = Path.GetFullPath(path);
+            if (new[] { LibraryPath, WishlistPath, sessionLock.Name }.Any(source =>
+                string.Equals(destination, Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("Wybierz inny plik. GameVault używa tego pliku do przechowywania danych.");
+
+            WriteGames(destination, entries);
+        }
+
+        private static void WriteGames(string path, IEnumerable<GameEntry> entries)
+        {
+            Write(path, LibraryHeader, entries.Select(entry => new[]
             {
                 entry.Title, entry.Platform.Id, entry.Hours.ToString(CultureInfo.InvariantCulture),
                 entry.Completed ? "true" : "false"
@@ -110,13 +125,13 @@ namespace GameVault.Core
             }));
         }
 
-        public static IReadOnlyList<ImportRow> PreviewImport(string path, Platform selectedPlatform,
+        public static IReadOnlyList<ImportRow> PreviewImport(string path, Platform fallbackPlatform,
             IEnumerable<GameEntry> existing)
         {
-            return ReadGames(path, selectedPlatform, existing, false);
+            return ReadGames(path, fallbackPlatform, existing, false);
         }
 
-        private static List<ImportRow> ReadGames(string path, Platform selectedPlatform,
+        private static List<ImportRow> ReadGames(string path, Platform fallbackPlatform,
             IEnumerable<GameEntry> existing, bool strict)
         {
             var rows = new List<ImportRow>();
@@ -126,7 +141,7 @@ namespace GameVault.Core
             using (var csv = new CsvReader(path, Utf8))
             {
                 var required = strict ? new[] { "title", "platform", "hours", "completed" }
-                    : selectedPlatform == null ? new[] { "title", "platform" } : new[] { "title" };
+                    : new[] { "title" };
                 var columns = ReadHeader(csv, path, required);
                 while (csv.TryRead(out var fields, out long line, out string error))
                 {
@@ -138,7 +153,7 @@ namespace GameVault.Core
 
                     var title = fields[columns["title"]];
                     var id = GetField(fields, columns, "platform");
-                    var platform = string.IsNullOrWhiteSpace(id) ? selectedPlatform : Platform.Find(id);
+                    var platform = string.IsNullOrWhiteSpace(id) ? fallbackPlatform : Platform.Find(id);
                     var hours = GetField(fields, columns, "hours");
                     var completed = GetField(fields, columns, "completed");
                     var played = 0m;
@@ -147,9 +162,7 @@ namespace GameVault.Core
                     if (string.IsNullOrWhiteSpace(title))
                         error = "Brak tytułu.";
                     else if (platform == null)
-                        error = "Brak platformy lub nieznana platforma.";
-                    else if (selectedPlatform != null && platform != selectedPlatform)
-                        error = "Platforma różni się od bieżącej zakładki.";
+                        error = string.IsNullOrWhiteSpace(id) ? "Brak platformy." : "Nieznana platforma: " + id;
                     else if ((strict || !string.IsNullOrWhiteSpace(hours))
                         && (!decimal.TryParse(hours.Trim(), HoursStyle, CultureInfo.InvariantCulture, out played) || played < 0))
                         error = "Niepoprawna liczba godzin.";

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -8,7 +9,9 @@ namespace GameVault
 {
     internal sealed class ImportDialog : Form
     {
-        public ImportDialog(IReadOnlyList<ImportRow> rows)
+        public IReadOnlyList<GameEntry> Entries { get; private set; } = Array.Empty<GameEntry>();
+
+        public ImportDialog(Func<Platform, IReadOnlyList<ImportRow>> readRows, Platform defaultPlatform)
         {
             Text = "Podgląd importu CSV";
             Font = SystemFonts.MessageBoxFont;
@@ -25,24 +28,18 @@ namespace GameVault
             MainForm.AddColumn(grid, "Godziny", 68);
             MainForm.AddColumn(grid, "Ukończona", 80);
             MainForm.AddColumn(grid, "Wynik", 310);
-            foreach (var row in rows)
-            {
-                var game = row.Entry;
-                grid.Rows.Add(row.Line, row.Title, row.Platform?.Name, game?.Hours,
-                    game == null ? "" : game.Completed ? "Tak" : "Nie", row.Message);
-            }
+            var platform = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 160 };
+            platform.Items.Add("Wybierz platformę");
+            foreach (var item in Platform.All)
+                platform.Items.Add(item);
+            platform.SelectedIndex = defaultPlatform == null ? 0 : platform.Items.IndexOf(defaultPlatform);
 
-            int count = rows.Count(row => row.Entry != null);
-            var summary = new Label
-            {
-                Text = $"Do dodania: {count}   •   Pominięte: {rows.Count - count}",
-                Dock = DockStyle.Top,
-                Height = 34,
-                Padding = new Padding(8, 8, 0, 0)
-            };
-
-            var add = new Button { Text = "Dodaj poprawne wpisy", AutoSize = true, Enabled = count > 0, DialogResult = DialogResult.OK };
-            var cancel = new Button { Text = count > 0 ? "Anuluj" : "Zamknij", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var header = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
+            header.Controls.Add(new Label { Text = "Platforma dla wierszy bez platformy:", AutoSize = true, Margin = new Padding(3, 7, 3, 0) });
+            header.Controls.Add(platform);
+            var summary = new Label { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 6, 8, 6) };
+            var add = new Button { Text = "Dodaj poprawne wpisy", AutoSize = true, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "Anuluj", AutoSize = true, DialogResult = DialogResult.Cancel };
             var buttons = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
@@ -57,6 +54,36 @@ namespace GameVault
             Controls.Add(grid);
             Controls.Add(buttons);
             Controls.Add(summary);
+            Controls.Add(header);
+            platform.SelectedIndexChanged += (_, __) => RefreshPreview();
+            RefreshPreview();
+
+            void RefreshPreview()
+            {
+                grid.Rows.Clear();
+                Entries = Array.Empty<GameEntry>();
+                add.Enabled = false;
+                IReadOnlyList<ImportRow> rows;
+                try
+                {
+                    rows = readRows(platform.SelectedItem as Platform);
+                }
+                catch (Exception ex) when (Program.IsFileError(ex))
+                {
+                    summary.Text = ex.Message;
+                    return;
+                }
+
+                foreach (var row in rows)
+                {
+                    var game = row.Entry;
+                    grid.Rows.Add(row.Line, row.Title, row.Platform?.Name, game?.Hours,
+                        game == null ? "" : game.Completed ? "Tak" : "Nie", row.Message);
+                }
+                Entries = rows.Where(row => row.Entry != null).Select(row => row.Entry).ToArray();
+                add.Enabled = Entries.Count > 0;
+                summary.Text = $"Do dodania: {Entries.Count}   •   Pominięte: {rows.Count - Entries.Count}";
+            }
         }
     }
 }

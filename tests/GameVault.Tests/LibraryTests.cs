@@ -145,8 +145,50 @@ namespace GameVault.Tests
             Assert.AreEqual(steam, entry.Platform);
             Assert.AreEqual(0m, entry.Hours);
             Assert.IsFalse(entry.Completed);
-            Assert.ThrowsExactly<InvalidDataException>(() =>
-                CsvLibrary.PreviewImport(source, null, Array.Empty<GameEntry>()));
+            var withoutPlatform = CsvLibrary.PreviewImport(source, null, Array.Empty<GameEntry>()).Single();
+            Assert.IsNull(withoutPlatform.Entry);
+            Assert.AreEqual("Brak platformy.", withoutPlatform.Message);
+        }
+
+        [TestMethod]
+        public void ExplicitImportPlatformTakesPrecedenceOverOpenTab()
+        {
+            var steam = Platform.Find("steam");
+            var gog = Platform.Find("gog");
+            var source = WriteInput("title;platform\nGOG game;gog\nNo platform;\nUnknown;other\n");
+            var rows = CsvLibrary.PreviewImport(source, steam, Array.Empty<GameEntry>());
+            Assert.AreEqual(gog, rows[0].Entry.Platform);
+            Assert.AreEqual(steam, rows[1].Entry.Platform);
+            Assert.IsNull(rows[2].Entry);
+        }
+
+        [TestMethod]
+        public void ExportCanBeImportedOnAnotherPlatformTabWithoutLosingProgress()
+        {
+            using (var storage = new CsvLibrary(directory))
+            {
+                var steam = Platform.Find("steam");
+                var gog = Platform.Find("gog");
+                var entries = new[]
+                {
+                    new GameEntry("Żółć; \"edycja\"", steam, 42.5m, true),
+                    new GameEntry("Żółć; \"edycja\"", gog, 7m)
+                };
+                var exportPath = Path.Combine(directory, "export.csv");
+                storage.ExportGames(exportPath, entries);
+                var rows = CsvLibrary.PreviewImport(exportPath, Platform.Find("xbox"), Array.Empty<GameEntry>());
+                Assert.AreEqual(entries.Length, rows.Count);
+                for (int i = 0; i < entries.Length; i++)
+                {
+                    Assert.AreEqual(entries[i].Title, rows[i].Entry.Title);
+                    Assert.AreEqual(entries[i].Platform, rows[i].Entry.Platform);
+                    Assert.AreEqual(entries[i].Hours, rows[i].Entry.Hours);
+                    Assert.AreEqual(entries[i].Completed, rows[i].Entry.Completed);
+                }
+
+                Assert.IsTrue(CsvLibrary.PreviewImport(exportPath, null, entries).All(row => row.Entry == null));
+                Assert.ThrowsExactly<IOException>(() => storage.ExportGames(storage.WishlistPath, entries));
+            }
         }
 
         [TestMethod]
