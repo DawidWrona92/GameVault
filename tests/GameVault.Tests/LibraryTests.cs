@@ -37,6 +37,21 @@ namespace GameVault.Tests
         }
 
         [TestMethod]
+        [DataRow("title;target_platform\nHades;switch2\n")]
+        [DataRow("title;platform;games\nPack;switch2;\"Portal\nPortal 2\"\n")]
+        public void WishlistCsvCannotBeImportedAsOwnedGames(string csv)
+        {
+            var path = WriteInput(csv);
+            var platform = Platform.Find("switch2");
+            var error = Assert.ThrowsExactly<InvalidDataException>(() =>
+                CsvLibrary.PreviewImport(path, platform, Array.Empty<GameEntry>()));
+
+            StringAssert.Contains(error.Message, "Importuj Wishlist");
+            Assert.AreEqual(platform, CsvLibrary.PreviewWishlistImport(path, null, Array.Empty<WishlistEntry>())
+                .Single().Entry.TargetPlatform);
+        }
+
+        [TestMethod]
         public void WishlistImportKeepsDifferentSourcesAndSkipsRepeats()
         {
             var steam = Platform.Find("steam");

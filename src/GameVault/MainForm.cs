@@ -25,7 +25,7 @@ namespace GameVault
         private readonly Button add = ActionButton("Dodaj grę");
         private readonly Button edit = ActionButton("Edytuj");
         private readonly Button remove = ActionButton("Usuń");
-        private readonly Button import = ActionButton("Importuj CSV…");
+        private readonly Button import = ActionButton("Importuj bibliotekę…");
         private readonly Button importWishlist = ActionButton("Importuj Wishlist…");
         private readonly Button export = ActionButton("Eksportuj bibliotekę…");
         private readonly ToolStripStatusLabel status = new ToolStripStatusLabel();
@@ -633,7 +633,7 @@ namespace GameVault
 
         private void ImportGames()
         {
-            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki (*.*)|*.*", Title = "Importuj CSV" })
+            using (var file = new OpenFileDialog { Filter = "Pliki CSV (*.csv)|*.csv|Wszystkie pliki (*.*)|*.*", Title = "Importuj bibliotekę" })
             {
                 if (file.ShowDialog(this) != DialogResult.OK)
                     return;

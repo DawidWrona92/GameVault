@@ -229,6 +229,8 @@ namespace GameVault.Core
                 var required = strict ? new[] { "title", "platform", "hours", "completed" }
                     : new[] { "title" };
                 var columns = ReadHeader(csv, path, required);
+                if (!strict && (columns.ContainsKey("target_platform") || columns.ContainsKey("games")))
+                    throw new InvalidDataException("To jest plik Wishlist. Wybierz zakładkę Wishlist i użyj „Importuj Wishlist…”.");
                 while (csv.TryRead(out var fields, out long line, out string error))
                 {
                     if (error != null || fields.Length != columns.Count)
